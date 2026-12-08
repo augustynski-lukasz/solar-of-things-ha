@@ -1003,6 +1003,30 @@ class SolarOfThingsAPI:
         """Timestamp of the newest sample returned by the last fetch."""
         return self._sample_times.get(device_id)
 
+    def fetch_rendered_keys(self, device_id: str) -> set[str]:
+        """Keys the portal is willing to display for this device.
+
+        ``attribute/group`` returns the whole protocol; the same call with
+        ``category=1&renderIn=1`` returns only what the app shows on the device
+        page.  That is the list the user sees, and therefore the list entities
+        should follow — a field the portal never displays (pv2 on a single-MPPT
+        unit, the DC rectification probe) must not become a sensor here."""
+        response = self._get(
+            API_ATTRIBUTE_GROUPS,
+            {"deviceId": device_id, "category": 1, "renderIn": 1},
+        )
+        data = (response.get("data") or {}) if isinstance(response, dict) else {}
+        groups = data.get("attributesGroups")
+        if not isinstance(groups, list):
+            return set()
+        return {
+            attribute["key"]
+            for group in groups
+            if isinstance(group, dict)
+            for attribute in (group.get("attributes") or [])
+            if isinstance(attribute, dict) and isinstance(attribute.get("key"), str)
+        }
+
     def fetch_state_fields(self, device_id: str) -> dict[str, Any]:
         """Return the fields the device currently reports (state/latest).
 

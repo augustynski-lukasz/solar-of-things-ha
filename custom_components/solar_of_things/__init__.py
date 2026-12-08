@@ -280,19 +280,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # tells us which controls the device has and which battery family it
         # is, so it is fetched here; the time-series poll (a hundred keys) runs
         # in the background and fills the sensors a few seconds later.
+        # Which attributes the portal actually displays for this device.  This
+        # is the list the user sees, so it decides which sensors exist; the
+        # catalogue alone is the whole protocol and would create entities for
+        # fields this unit never shows.
         try:
-            supported = await hass.async_add_executor_job(api.fetch_state_fields, device_id)
-        except Exception as err:  # noqa: BLE001 — probe failure must not block setup
+            supported_keys = await hass.async_add_executor_job(
+                api.fetch_rendered_keys, device_id
+            )
+        except Exception as err:  # noqa: BLE001 — a probe failure must not block setup
             _LOGGER.warning(
-                "SolarOfThings device %s: capability probe failed (%s); "
+                "SolarOfThings device %s: display list unavailable (%s); "
                 "creating entities from the catalogue alone",
                 device_id,
                 err,
             )
-            supported = None
-        if supported:
-            supported_keys = set(supported)
-        elif supported_keys is None:
             supported_keys = None
 
         try:
