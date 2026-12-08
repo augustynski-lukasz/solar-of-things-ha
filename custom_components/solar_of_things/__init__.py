@@ -258,6 +258,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     device_coordinators: dict[str, SolarOfThingsDeviceCoordinator] = {}
     catalogues: dict[str, Catalogue] = {}
+    supported_keys: set[str] | None = None
 
     for dev in devices:
         device_id = str(dev.get("id") or "")
@@ -279,6 +280,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # tells us which controls the device has and which battery family it
         # is, so it is fetched here; the time-series poll (a hundred keys) runs
         # in the background and fills the sensors a few seconds later.
+        try:
+            supported = await hass.async_add_executor_job(api.fetch_state_fields, device_id)
+        except Exception as err:  # noqa: BLE001 — probe failure must not block setup
+            _LOGGER.warning(
+                "SolarOfThings device %s: capability probe failed (%s); "
+                "creating entities from the catalogue alone",
+                device_id,
+                err,
+            )
+            supported = None
+        if supported:
+            supported_keys = set(supported)
+        elif supported_keys is None:
+            supported_keys = None
+
         try:
             settings = await hass.async_add_executor_job(api.fetch_settings, device_id)
         except Exception as err:  # noqa: BLE001 — start degraded, poll later
@@ -317,6 +333,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "device_coordinators": device_coordinators,
         "devices": devices,
         "catalogues": catalogues,
+        "supported_keys": supported_keys,
         "voltage_family": voltage_family,
     }
 

@@ -334,11 +334,26 @@ def classify(attribute: Attribute, voltage_family: int | None = None) -> EntityS
 
 
 def build_specs(
-    catalogue: Catalogue, voltage_family: int | None = None
+    catalogue: Catalogue,
+    voltage_family: int | None = None,
+    supported_keys: set[str] | None = None,
 ) -> dict[str, EntitySpec]:
-    """Classify every attribute, keeping the first spec per key."""
+    """Classify every attribute, keeping the first spec per key.
+
+    ``supported_keys`` is the capability probe: the catalogue is the whole
+    protocol, ``state/latest`` is what this model actually reports.  A state
+    attribute missing from the probe is dropped — that is how a single-MPPT
+    unit stops growing pv2 sensors.  Settings are unaffected: they are proven
+    by the settings cache, not by the state stream.
+    """
     specs: dict[str, EntitySpec] = {}
     for attribute in catalogue.attributes:
+        if (
+            supported_keys is not None
+            and attribute.is_state
+            and attribute.key not in supported_keys
+        ):
+            continue
         spec = classify(attribute, voltage_family)
         if spec is not None and spec.key not in specs:
             specs[spec.key] = spec

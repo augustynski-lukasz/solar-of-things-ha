@@ -23,6 +23,7 @@ from .attributes import build_specs, sensor_definitions
 from .device import inverter_device_info
 from .const import (
     DOMAIN,
+    LEGACY_CORE_KEYS,
     ENERGY_FLOW_EXTRA_SENSORS,
     SENSOR_DEFINITIONS,
     STATION_SENSOR_PREFIXES,
@@ -31,7 +32,11 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
-def _device_definitions(catalogue: Any, voltage_family: int | None = None) -> dict[str, dict]:
+def _device_definitions(
+    catalogue: Any,
+    voltage_family: int | None = None,
+    supported_keys: set[str] | None = None,
+) -> dict[str, dict]:
     """Sensor definitions for one device.
 
     The catalogue is the source of truth: it lists exactly the attributes this
@@ -42,6 +47,13 @@ def _device_definitions(catalogue: Any, voltage_family: int | None = None) -> di
         key: definition
         for key, definition in SENSOR_DEFINITIONS.items()
         if not key.startswith(STATION_SENSOR_PREFIXES)
+        and (
+            supported_keys is None
+            # Canonical keys the integration derives itself (batterySOC,
+            # loadPower) never appear in state/latest but are real readings.
+            or key in LEGACY_CORE_KEYS
+            or key in supported_keys
+        )
     }
     if catalogue is None:
         return legacy
@@ -97,12 +109,15 @@ async def async_setup_entry(
     entities: list[SensorEntity] = []
     catalogues: dict[str, Any] = data.get("catalogues") or {}
     voltage_family = data.get("voltage_family")
+    supported_keys = data.get("supported_keys")
 
     # Per-device sensors
     for device_id, coordinator in device_coordinators.items():
         device_name = (coordinator.device_meta or {}).get("name") or device_id
 
-        definitions = _device_definitions(catalogues.get(device_id), voltage_family)
+        definitions = _device_definitions(
+            catalogues.get(device_id), voltage_family, supported_keys
+        )
         for key, definition in definitions.items():
             entities.append(
                 SolarOfThingsDeviceSensor(

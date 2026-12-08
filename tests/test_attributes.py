@@ -304,3 +304,48 @@ def test_ac_voltage_settings_never_become_controls():
     assert spec is not None
     assert spec.platform == PLATFORM_SENSOR
     assert spec.enabled_default is False
+
+
+def test_capability_probe_drops_attributes_the_model_does_not_report():
+    """The catalogue is the protocol; state/latest is what this unit wires up."""
+    catalogue = parse_catalogue(
+        {
+            "data": {
+                "attributesGroups": [
+                    _group(
+                        "More",
+                        {"key": "pv2Voltage", "unit": "V", "isStateAttribute": True},
+                        {"key": "batteryVoltage", "unit": "V", "isStateAttribute": True},
+                        {
+                            "key": "maximumChargingCurrentSetting",
+                            "unit": "A",
+                            "isConfigAttribute": True,
+                            "isWritableConfigAttribute": True,
+                        },
+                    )
+                ]
+            }
+        }
+    )
+
+    specs = build_specs(catalogue, 24, {"batteryVoltage"})
+
+    # Single-MPPT unit: pv2 never appears in its state stream.
+    assert "pv2Voltage" not in specs
+    assert "batteryVoltage" in specs
+    # Settings are proven by the settings cache, not by the state stream.
+    assert "maximumChargingCurrentSetting" in specs
+
+
+def test_without_a_probe_every_attribute_is_kept():
+    catalogue = parse_catalogue(
+        {
+            "data": {
+                "attributesGroups": [
+                    _group("More", {"key": "pv2Voltage", "unit": "V", "isStateAttribute": True})
+                ]
+            }
+        }
+    )
+
+    assert "pv2Voltage" in build_specs(catalogue, 24, None)

@@ -65,6 +65,7 @@ SUMMARY_CATEGORY    = "pvInverterElectricityQuantityClass"
 # as a query parameter.  Write sends one setting key+value per call.
 API_SETTINGS_GET   = "/apis/remote/device/configs/cache/get"  # ?deviceId=<id>
 API_SETTINGS_SET   = "/apis/remote/device/config/write"       # ?deviceId=<id>
+API_STATE_LATEST = "/apis/deviceState/simple/state/latest/v1"  # ?deviceId=<id>&dataSource=1
 API_ATTRIBUTE_GROUPS = "/apis/device/query/attribute/group"  # ?deviceId=<id>
 API_DEVICE_LIST    = "/apis/device/list"
 # Stations on the logged-in account (POST {"page", "count"}); the portal's own
@@ -589,3 +590,18 @@ CATALOGUE_CRITICAL_STATS: dict[str, tuple[str, str]] = {
     "dischargeCurrentLimit": ("Discharge Current Limit", "A"),
     "batteryFloatChargingVoltageSetting": ("Battery Float Charging Voltage Setting", "V"),
 }
+
+
+#: Canonical keys the integration derives itself from the time series.  They
+#: never appear in ``state/latest`` (which uses the portal's own vocabulary)
+#: yet they are real readings, so the capability probe must not drop them.
+LEGACY_CORE_KEYS: frozenset[str] = frozenset(
+    {
+        "pvInputPower",
+        "acOutputActivePower",
+        "batteryPower",
+        "batterySOC",
+        "gridPower",
+        "loadPower",
+    }
+)

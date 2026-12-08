@@ -92,7 +92,7 @@ from .const import (
     API_SUMMARY_TOTAL,
     SUMMARY_CATEGORY,
     ENERGY_FLOW_EXTRA_SENSORS,
-    API_ATTRIBUTE_GROUPS,
+    API_STATE_LATEST, API_ATTRIBUTE_GROUPS,
     API_DEVICE_LIST,
     API_STATION_LIST,
     API_SETTINGS_GET,
@@ -1002,6 +1002,21 @@ class SolarOfThingsAPI:
     def last_sample_time(self, device_id: str) -> str | None:
         """Timestamp of the newest sample returned by the last fetch."""
         return self._sample_times.get(device_id)
+
+    def fetch_state_fields(self, device_id: str) -> dict[str, Any]:
+        """Return the fields the device currently reports (state/latest).
+
+        Used as a capability probe: the catalogue lists every attribute the
+        *protocol* defines, which is a superset of what a given model wires up
+        (a single-MPPT unit still lists pv2Voltage).  A field that never
+        appears here is not reported by this device at all.
+        """
+        response = self._get(
+            API_STATE_LATEST, {"deviceId": device_id, "dataSource": 1}
+        )
+        data = (response.get("data") or {}) if isinstance(response, dict) else {}
+        fields = data.get("fields")
+        return fields if isinstance(fields, dict) else {}
 
     def fetch_catalogue(self, device_id: str) -> dict[str, Any]:
         """Return the device attribute catalogue.
