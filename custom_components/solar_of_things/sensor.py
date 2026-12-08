@@ -62,7 +62,9 @@ def _device_definitions(
     # different vocabularies — the catalogue calls a reading "batteryCapacity"
     # while the series (and every existing entity) calls it "batterySOC" — so
     # a catalogue-only set would silently drop entities that already work.
-    definitions = sensor_definitions(build_specs(catalogue).values())
+    definitions = sensor_definitions(
+        build_specs(catalogue, voltage_family, supported_keys).values()
+    )
     for key, definition in legacy.items():
         definitions.setdefault(key, definition)
     return definitions or legacy

@@ -349,3 +349,32 @@ def test_without_a_probe_every_attribute_is_kept():
     )
 
     assert "pv2Voltage" in build_specs(catalogue, 24, None)
+
+
+def test_device_definitions_forward_the_display_filter():
+    """Regression: the platform used to call build_specs() without the filter.
+
+    The specs were correct, but ``_device_definitions`` never passed the
+    supported-key set through, so the catalogue created entities for attributes
+    the portal does not display (pv2 on a single-MPPT unit).
+    """
+    from custom_components.solar_of_things.sensor import _device_definitions
+
+    catalogue = parse_catalogue(
+        {
+            "data": {
+                "attributesGroups": [
+                    _group(
+                        "More",
+                        {"key": "pv2Voltage", "unit": "V", "isStateAttribute": True},
+                        {"key": "batteryVoltage", "unit": "V", "isStateAttribute": True},
+                    )
+                ]
+            }
+        }
+    )
+
+    definitions = _device_definitions(catalogue, 24, {"batteryVoltage"})
+
+    assert "pv2Voltage" not in definitions
+    assert "batteryVoltage" in definitions
