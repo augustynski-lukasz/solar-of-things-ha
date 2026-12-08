@@ -407,6 +407,9 @@ class SolarOfThingsDeviceCoordinator(DataUpdateCoordinator):
         self.device_meta = device_meta
         self._entry = entry
         self.catalogue = catalogue
+        #: Newest sample already published; sent back as ``fromTime`` and used
+        #: to skip a cycle when the device produced nothing new.
+        self._last_sample: str | None = None
         super().__init__(
             hass,
             _LOGGER,
@@ -418,11 +421,28 @@ class SolarOfThingsDeviceCoordinator(DataUpdateCoordinator):
         try:
             keys = self.catalogue.state_keys() if self.catalogue else None
             time_series = await self.hass.async_add_executor_job(
-                self.api.fetch_latest_data, self.device_id, keys
+                self.api.fetch_latest_data, self.device_id, keys, self._last_sample
             )
             settings = await self.hass.async_add_executor_job(
                 self.api.fetch_settings, self.device_id
             )
+
+            sample = self.api.last_sample_time(self.device_id)
+            if sample and sample == self._last_sample and self.data:
+                # The device has not produced a sample since the previous poll
+                # (it writes every ~6 min, we poll every 5).  Republishing the
+                # same readings would only churn the recorder, so keep the
+                # previous telemetry and refresh the settings alone.
+                _LOGGER.debug(
+                    "SolarOfThings device %s: no new sample since %s",
+                    self.device_id,
+                    sample,
+                )
+                refreshed = dict(self.data)
+                refreshed["settings"] = settings
+                return refreshed
+
+            self._last_sample = sample or self._last_sample
             return {
                 "time_series": time_series,
                 "settings": settings,

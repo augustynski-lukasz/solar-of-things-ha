@@ -215,6 +215,16 @@ def _make_signed_headers(body_bytes: bytes, extra: dict[str, str] | None = None)
 # Helper: parse Siseli ISO expiry strings safely
 # ──────────────────────────────────────────────────────────────────────────────
 
+def _parse_sample_time(value: str) -> datetime | None:
+    """Parse an API sample timestamp ("...Z" or ISO with offset)."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
 def _parse_expiry(value: str | None) -> datetime | None:
     """Return an aware UTC datetime from an ISO-8601 string, or None."""
     if not value:
@@ -606,6 +616,10 @@ class SolarOfThingsAPI:
         self._password = password
         self._time_zone = time_zone or _DEFAULT_TZ
         self._on_token_refreshed = on_token_refreshed
+        #: Newest sample timestamp seen per device, taken from the response
+        #: itself (``payload.timeSeries[-1]``).  The coordinator uses it both
+        #: as the next ``fromTime`` and to detect that nothing new arrived.
+        self._sample_times: dict[str, str] = {}
 
         # Token state
         self._access_token: str = iot_token or ""
@@ -985,6 +999,10 @@ class SolarOfThingsAPI:
 
     # ─── Time-series (per device) ──────────────────────────────────────────────
 
+    def last_sample_time(self, device_id: str) -> str | None:
+        """Timestamp of the newest sample returned by the last fetch."""
+        return self._sample_times.get(device_id)
+
     def fetch_catalogue(self, device_id: str) -> dict[str, Any]:
         """Return the device attribute catalogue.
 
@@ -996,7 +1014,9 @@ class SolarOfThingsAPI:
         """
         return self._get(API_ATTRIBUTE_GROUPS, {"deviceId": device_id})
 
-    def fetch_latest_data(self, device_id: str, keys: list[str] | None = None) -> dict[str, Any]:
+    def fetch_latest_data(
+        self, device_id: str, keys: list[str] | None = None, since: str | None = None
+    ) -> dict[str, Any]:
         """Fetch the latest readings for a device (last 1 hour).
 
         The historical time-series endpoint is the primary source.  Several
@@ -1006,7 +1026,7 @@ class SolarOfThingsAPI:
         endpoint and translate its field names onto the canonical sensor keys.
         """
         self._flow_cache.pop(device_id, None)
-        latest_values = self._fetch_time_series_values(device_id, keys)
+        latest_values = self._fetch_time_series_values(device_id, keys, since)
 
         flow_fields: dict[str, Any] | None = None
         missing = missing_realtime_keys(latest_values)
@@ -1137,10 +1157,27 @@ class SolarOfThingsAPI:
         )
         return extras
 
-    def _fetch_time_series_values(self, device_id: str, keys: list[str] | None = None) -> dict[str, Any]:
-        """Return the latest value per key from the historical time-series API."""
+    def _fetch_time_series_values(
+        self,
+        device_id: str,
+        keys: list[str] | None = None,
+        since: str | None = None,
+    ) -> dict[str, Any]:
+        """Return the latest value per key from the historical time-series API.
+
+        ``since`` is the timestamp of the newest sample already processed.  It
+        becomes ``fromTime``, so a five-minute poll asks for five minutes of
+        data instead of an hour.  It is clamped to a day: a long outage must not
+        turn one poll into a month of rows.
+        """
         end_time = self._now()
         start_time = end_time - timedelta(hours=1)
+        if since:
+            parsed = _parse_sample_time(since)
+            if parsed is not None:
+                latest_allowed = end_time - timedelta(minutes=1)
+                earliest_allowed = end_time - timedelta(days=1)
+                start_time = min(max(parsed, earliest_allowed), latest_allowed)
 
         # Some inverter models (e.g. Siseli HPVINV02 / "Inverter Top One"
         # gather protocol) report these three metrics under different key
@@ -1201,6 +1238,12 @@ class SolarOfThingsAPI:
 
         payload_data = (data.get("data") or {}).get("payload") or {}
         fields = payload_data.get("fields") or {}
+
+        # The payload carries one timestamp per column, shared by every field.
+        stamps = payload_data.get("timeSeries") or []
+        newest = stamps[-1] if stamps else None
+        if isinstance(newest, str) and newest:
+            self._sample_times[device_id] = newest
 
         latest_values: dict[str, Any] = {}
         for key, arr in fields.items():
