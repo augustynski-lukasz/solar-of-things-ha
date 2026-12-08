@@ -92,6 +92,7 @@ from .const import (
     API_SUMMARY_TOTAL,
     SUMMARY_CATEGORY,
     ENERGY_FLOW_EXTRA_SENSORS,
+    API_ATTRIBUTE_GROUPS,
     API_DEVICE_LIST,
     API_STATION_LIST,
     API_SETTINGS_GET,
@@ -984,7 +985,18 @@ class SolarOfThingsAPI:
 
     # ─── Time-series (per device) ──────────────────────────────────────────────
 
-    def fetch_latest_data(self, device_id: str) -> dict[str, Any]:
+    def fetch_catalogue(self, device_id: str) -> dict[str, Any]:
+        """Return the device attribute catalogue.
+
+        This is the portal's own definition of what the device exposes: every
+        attribute carries ``isStateAttribute`` / ``isConfigAttribute`` /
+        ``isWritableConfigAttribute`` and, when relevant, its unit and enum
+        values.  Returned raw; ``attributes.parse_catalogue`` turns it into
+        entity specs.  Called once per device and cached by the caller.
+        """
+        return self._get(API_ATTRIBUTE_GROUPS, {"deviceId": device_id})
+
+    def fetch_latest_data(self, device_id: str, keys: list[str] | None = None) -> dict[str, Any]:
         """Fetch the latest readings for a device (last 1 hour).
 
         The historical time-series endpoint is the primary source.  Several
@@ -994,7 +1006,7 @@ class SolarOfThingsAPI:
         endpoint and translate its field names onto the canonical sensor keys.
         """
         self._flow_cache.pop(device_id, None)
-        latest_values = self._fetch_time_series_values(device_id)
+        latest_values = self._fetch_time_series_values(device_id, keys)
 
         flow_fields: dict[str, Any] | None = None
         missing = missing_realtime_keys(latest_values)
@@ -1125,7 +1137,7 @@ class SolarOfThingsAPI:
         )
         return extras
 
-    def _fetch_time_series_values(self, device_id: str) -> dict[str, Any]:
+    def _fetch_time_series_values(self, device_id: str, keys: list[str] | None = None) -> dict[str, Any]:
         """Return the latest value per key from the historical time-series API."""
         end_time = self._now()
         start_time = end_time - timedelta(hours=1)
@@ -1160,6 +1172,11 @@ class SolarOfThingsAPI:
             "pv2InputVoltage",
             "acInputVoltage",
         ]
+
+        if keys:
+            # Catalogue-driven: ask for exactly the attributes this device
+            # declares as readings instead of a fixed list.
+            keys = list(dict.fromkeys(keys))
 
         request_body = {
             "deviceId": device_id,

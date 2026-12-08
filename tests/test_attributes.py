@@ -1,0 +1,267 @@
+"""Tests for catalogue-driven entity discovery.
+
+The catalogue payload is the portal's own model of a device, so these tests
+work on captured fragments rather than on a live API: parsing and
+classification are pure functions and must stay that way.
+
+Three behaviours matter most and are pinned here:
+
+* a setting never becomes a control unless its range is known
+  (``CATALOGUE_LIMITS``) — the API publishes no min/max, and an unvalidated
+  range is how an automation rewrites a 240 V limit to 120 V;
+* entities the portal hides by default (BMS group, per-cell voltages) are
+  created disabled, never skipped, so enabling them later needs no release;
+* keys that already have an entity in the field keep their established name,
+  otherwise the migration would rename entities and lose their history.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from custom_components.solar_of_things.attributes import (
+    PLATFORM_NUMBER,
+    PLATFORM_SELECT,
+    PLATFORM_SENSOR,
+    PLATFORM_SWITCH,
+    PLATFORM_TEXT,
+    Attribute,
+    build_specs,
+    classify,
+    parse_catalogue,
+    sensor_definitions,
+)
+from custom_components.solar_of_things.const import (
+    CATALOGUE_CRITICAL_STATS,
+    CATALOGUE_LIMITS,
+)
+
+
+def _attr(**overrides: Any) -> Attribute:
+    base: dict[str, Any] = dict(
+        key="sample",
+        name="Sample",
+        unit="",
+        group="More",
+        order=0,
+        value_type=1,
+        enum_values=(),
+        is_state=False,
+        is_config=False,
+        is_writable=False,
+        is_readable=False,
+    )
+    base.update(overrides)
+    return Attribute(**base)
+
+
+def _group(name: str, *attributes: dict) -> dict:
+    return {"name": name, "attributes": list(attributes)}
+
+
+def test_parse_catalogue_reads_envelope_and_attributes():
+    payload = {
+        "code": 0,
+        "data": {
+            "gatherProtocolVersionId": "MH2081759",
+            "attributesGroups": [
+                _group(
+                    "Battery Status",
+                    {
+                        "key": "batteryVoltage",
+                        "nameDisplay": "Battery Voltage",
+                        "unit": "V",
+                        "orderNumber": 980,
+                        "isStateAttribute": True,
+                    },
+                    {
+                        "key": "batteryCapacity",
+                        "unit": "%",
+                        "isStateAttribute": True,
+                    },
+                )
+            ],
+        },
+    }
+
+    catalogue = parse_catalogue(payload)
+
+    assert catalogue.protocol == "MH2081759"
+    assert [a.key for a in catalogue.attributes] == ["batteryVoltage", "batteryCapacity"]
+    first = catalogue.attributes[0]
+    assert first.name == "Battery Voltage"
+    assert first.group == "Battery Status"
+    assert first.is_state is True
+    assert first.is_config is False
+    # No nameDisplay on the second attribute: the key is the fallback.
+    assert catalogue.attributes[1].name == "batteryCapacity"
+
+
+def test_parse_catalogue_tolerates_garbage():
+    assert parse_catalogue(None).attributes == ()
+    assert parse_catalogue({}).attributes == ()
+    assert parse_catalogue({"data": {"attributesGroups": "nope"}}).attributes == ()
+
+
+def test_state_attribute_with_unit_becomes_sensor():
+    spec = classify(_attr(key="batteryVoltage", name="Battery Voltage", unit="V", is_state=True))
+
+    assert spec is not None
+    assert spec.platform == PLATFORM_SENSOR
+    assert spec.unit == "V"
+    assert spec.device_class == "voltage"
+    assert spec.enabled_default is True
+    assert spec.read_only is True
+
+
+@pytest.mark.parametrize("unit,expected_unit", [("kW", "kW"), ("kVA", "kVA"), ("mV", "mV")])
+def test_units_unknown_to_the_old_mapper_keep_their_unit(unit, expected_unit):
+    spec = classify(_attr(key="gridConnectedPowers", name="Grid connected power", unit=unit, is_state=True))
+
+    assert spec is not None
+    assert spec.unit == expected_unit
+
+
+def test_bms_group_and_cell_voltages_are_created_disabled():
+    bms = classify(_attr(key="bmsChargingCurrent", unit="A", group="BMS Status", is_state=True))
+    cell = classify(_attr(key="tqfBatteryVoltage7", unit="mV", is_state=True))
+
+    assert bms is not None and bms.enabled_default is False
+    assert cell is not None and cell.enabled_default is False
+
+
+def test_writable_setting_with_known_limits_becomes_number():
+    key = next(iter(CATALOGUE_LIMITS))
+    low, high, step = CATALOGUE_LIMITS[key]
+
+    spec = classify(
+        _attr(
+            key=key,
+            name="Maximum Charging Current Setting",
+            unit="A",
+            is_config=True,
+            is_writable=True,
+            is_readable=True,
+        )
+    )
+
+    assert spec is not None
+    assert spec.platform == PLATFORM_NUMBER
+    assert spec.limits == (low, high, step)
+    assert spec.read_only is False
+
+
+def test_writable_setting_without_limits_is_never_a_control():
+    spec = classify(
+        _attr(
+            key="batteryOvervoltageShutdownVoltage",
+            name="Battery Overvoltage Shutdown Voltage",
+            unit="V",
+            is_config=True,
+            is_writable=True,
+            is_readable=True,
+        )
+    )
+
+    assert spec is not None
+    assert spec.platform == PLATFORM_SENSOR
+    assert spec.read_only is True
+    assert spec.enabled_default is False
+
+
+def test_enum_setting_maps_to_switch_or_select():
+    two = classify(
+        _attr(
+            key="batteryEqualizationModeEnableSetting",
+            is_config=True,
+            is_writable=True,
+            enum_values=(("0", "Off"), ("1", "On")),
+        )
+    )
+    three = classify(
+        _attr(
+            key="outputSourcePrioritySetting",
+            is_config=True,
+            is_writable=True,
+            enum_values=(("0", "Utility First"), ("1", "Solar First"), ("2", "SBU")),
+        )
+    )
+
+    assert two is not None and two.platform == PLATFORM_SWITCH
+    assert three is not None and three.platform == PLATFORM_SELECT
+    assert three.options == ("Utility First", "Solar First", "SBU")
+
+
+def test_window_setting_maps_to_text():
+    spec = classify(
+        _attr(key="acChargingTime", is_config=True, is_writable=True, unit="")
+    )
+
+    assert spec is not None
+    assert spec.platform == PLATFORM_TEXT
+
+
+def test_destructive_commands_are_never_published():
+    for key in ("clearFaultInformation", "clearPowerGeneration", "controlParametersToDefaultValue"):
+        assert classify(_attr(key=key, is_config=True, is_writable=True)) is None
+
+
+def test_state_attribute_without_unit_is_skipped():
+    # mode / statusCode: a raw numeric code is worse than no entity at all.
+    assert classify(_attr(key="workingMode", is_state=True)) is None
+
+
+def test_established_names_win_over_the_vendor_label():
+    # loadPower already exists in the field as "Load Power"; the vendor calls
+    # it "Output Active Power".  Renaming would break entity ids and history.
+    spec = classify(
+        _attr(key="loadPower", name="Output Active Power", unit="W", is_state=True)
+    )
+
+    assert spec is not None
+    assert spec.name == "Load Power"
+
+
+def test_build_specs_adds_critical_setting_mirrors():
+    catalogue = parse_catalogue(
+        {
+            "data": {
+                "attributesGroups": [
+                    _group("Battery Status", {"key": "batteryVoltage", "unit": "V", "isStateAttribute": True})
+                ]
+            }
+        }
+    )
+
+    specs = build_specs(catalogue)
+
+    for key in CATALOGUE_CRITICAL_STATS:
+        assert key in specs
+        assert specs[key].source == "settings"
+        assert specs[key].enabled_default is False
+
+
+def test_sensor_definitions_only_exports_sensors():
+    catalogue = parse_catalogue(
+        {
+            "data": {
+                "attributesGroups": [
+                    _group(
+                        "Battery Status",
+                        {"key": "batteryVoltage", "unit": "V", "isStateAttribute": True},
+                        {"key": "maximumChargingCurrentSetting", "unit": "A",
+                         "isConfigAttribute": True, "isWritableConfigAttribute": True},
+                    )
+                ]
+            }
+        }
+    )
+
+    definitions = sensor_definitions(build_specs(catalogue).values())
+
+    assert "batteryVoltage" in definitions
+    assert definitions["batteryVoltage"]["unit"] == "V"
+    assert definitions["batteryVoltage"]["source"] == "time_series"
+    # A control must not leak into the sensor platform.
+    assert "maximumChargingCurrentSetting" not in definitions

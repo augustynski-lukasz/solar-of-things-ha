@@ -32,9 +32,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .api import SolarOfThingsAPI, TokenExpiredError
+from .attributes import Catalogue, parse_catalogue
 from .const import (
     DOMAIN,
     CONF_USER_ID,
@@ -58,6 +61,54 @@ PLATFORMS: list[Platform] = [
     Platform.SWITCH,
     Platform.TEXT,
 ]
+
+#: The attribute catalogue only changes with a firmware update, so it is cached
+#: on disk and refreshed daily.  A failed refresh keeps the previous catalogue:
+#: entity discovery must never depend on one successful network call.
+CATALOGUE_CACHE_VERSION = 1
+CATALOGUE_TTL = timedelta(hours=24)
+
+
+class _CatalogueStore(Store):
+    """Per-device on-disk cache of the raw attribute catalogue."""
+
+    def __init__(self, hass: HomeAssistant, device_id: str) -> None:
+        super().__init__(hass, CATALOGUE_CACHE_VERSION, f"{DOMAIN}.catalogue.{device_id}")
+
+
+async def _async_load_catalogue(
+    hass: HomeAssistant, api: SolarOfThingsAPI, device_id: str
+) -> Catalogue:
+    """Return the device catalogue, from cache when it is still fresh."""
+    store = _CatalogueStore(hass, device_id)
+    cached = await store.async_load()
+    payload = cached.get("payload") if isinstance(cached, dict) else None
+    fetched_at = cached.get("fetched_at") if isinstance(cached, dict) else None
+
+    if isinstance(payload, dict) and isinstance(fetched_at, str):
+        try:
+            age = dt_util.utcnow() - dt_util.parse_datetime(fetched_at)
+        except (TypeError, ValueError):
+            age = None
+        if age is not None and age < CATALOGUE_TTL:
+            return parse_catalogue(payload)
+
+    try:
+        fresh = await hass.async_add_executor_job(api.fetch_catalogue, device_id)
+    except Exception as err:  # noqa: BLE001 — a cache miss must not fail setup
+        _LOGGER.warning(
+            "SolarOfThings device %s: catalogue refresh failed (%s); using cached copy",
+            device_id,
+            err,
+        )
+        return parse_catalogue(payload if isinstance(payload, dict) else {})
+
+    if isinstance(fresh, dict) and fresh:
+        await store.async_save(
+            {"fetched_at": dt_util.utcnow().isoformat(), "payload": fresh}
+        )
+        return parse_catalogue(fresh)
+    return parse_catalogue(payload if isinstance(payload, dict) else {})
 
 DEVICE_UPDATE_INTERVAL = timedelta(minutes=5)
 STATION_UPDATE_INTERVAL = timedelta(minutes=30)
@@ -159,11 +210,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ]
 
     device_coordinators: dict[str, SolarOfThingsDeviceCoordinator] = {}
+    catalogues: dict[str, Catalogue] = {}
 
     for dev in devices:
         device_id = str(dev.get("id") or "")
         if not device_id:
             continue
+        catalogue = await _async_load_catalogue(hass, api, device_id)
+        catalogues[device_id] = catalogue
         c = SolarOfThingsDeviceCoordinator(
             hass=hass,
             api=api,
@@ -171,6 +225,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             device=device_id,
             device_meta=dev,
             entry=entry,
+            catalogue=catalogue,
         )
         await c.async_config_entry_first_refresh()
         device_coordinators[device_id] = c
@@ -181,6 +236,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "station_coordinator": station_coordinator,
         "device_coordinators": device_coordinators,
         "devices": devices,
+        "catalogues": catalogues,
     }
 
     # Register the station hub device BEFORE the platforms are forwarded, so
@@ -262,12 +318,14 @@ class SolarOfThingsDeviceCoordinator(DataUpdateCoordinator):
         device: str,
         device_meta: dict[str, Any],
         entry: ConfigEntry,
+        catalogue: Catalogue | None = None,
     ) -> None:
         self.api = api
         self.station_id = station_id
         self.device_id = device
         self.device_meta = device_meta
         self._entry = entry
+        self.catalogue = catalogue
         super().__init__(
             hass,
             _LOGGER,
@@ -277,8 +335,9 @@ class SolarOfThingsDeviceCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
+            keys = self.catalogue.state_keys() if self.catalogue else None
             time_series = await self.hass.async_add_executor_job(
-                self.api.fetch_latest_data, self.device_id
+                self.api.fetch_latest_data, self.device_id, keys
             )
             settings = await self.hass.async_add_executor_job(
                 self.api.fetch_settings, self.device_id

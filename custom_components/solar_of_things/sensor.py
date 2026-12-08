@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
@@ -18,6 +19,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .attributes import build_specs, sensor_definitions
 from .device import inverter_device_info
 from .const import (
     DOMAIN,
@@ -27,6 +29,24 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _device_definitions(catalogue: Any) -> dict[str, dict]:
+    """Sensor definitions for one device.
+
+    The catalogue is the source of truth: it lists exactly the attributes this
+    firmware reports.  The static table is only a fallback for the window
+    between setup and the first successful discovery.
+    """
+    if catalogue is not None:
+        definitions = sensor_definitions(build_specs(catalogue).values())
+        if definitions:
+            return definitions
+    return {
+        key: definition
+        for key, definition in SENSOR_DEFINITIONS.items()
+        if not key.startswith(STATION_SENSOR_PREFIXES)
+    }
 
 # Map sensor key → translation_key (snake_case)
 _TRANSLATION_KEYS: dict[str, str] = {
@@ -68,15 +88,14 @@ async def async_setup_entry(
     station_coordinator = data["station_coordinator"]
 
     entities: list[SensorEntity] = []
+    catalogues: dict[str, Any] = data.get("catalogues") or {}
 
     # Per-device sensors
     for device_id, coordinator in device_coordinators.items():
         device_name = (coordinator.device_meta or {}).get("name") or device_id
 
-        for key, definition in SENSOR_DEFINITIONS.items():
-            if key.startswith(STATION_SENSOR_PREFIXES):
-                continue
-
+        definitions = _device_definitions(catalogues.get(device_id))
+        for key, definition in definitions.items():
             entities.append(
                 SolarOfThingsDeviceSensor(
                     coordinator=coordinator,
@@ -88,21 +107,21 @@ async def async_setup_entry(
                 )
             )
 
-        # Extra energy-flow sensors (#41): only the fields this device
-        # actually reported with the expected unit tag at setup, so models
-        # that don't send them get no permanently-unknown entities.
-        extras = ((coordinator.data or {}).get("time_series") or {}).get("extras") or {}
-        for key in ENERGY_FLOW_EXTRA_SENSORS:
-            if key in extras:
-                entities.append(
-                    SolarOfThingsExtraSensor(
-                        coordinator=coordinator,
-                        station_id=station_id,
-                        device_id=device_id,
-                        device_name=device_name,
-                        sensor_key=key,
+        # Legacy path, kept for entries that have no catalogue yet (first run
+        # before discovery completes, or an API that refused the request).
+        if not catalogues.get(device_id):
+            extras = ((coordinator.data or {}).get("time_series") or {}).get("extras") or {}
+            for key in ENERGY_FLOW_EXTRA_SENSORS:
+                if key in extras:
+                    entities.append(
+                        SolarOfThingsExtraSensor(
+                            coordinator=coordinator,
+                            station_id=station_id,
+                            device_id=device_id,
+                            device_name=device_name,
+                            sensor_key=key,
+                        )
                     )
-                )
 
     # Station-level summary sensors
     if station_coordinator:
@@ -151,7 +170,25 @@ class SolarOfThingsDeviceSensor(CoordinatorEntity, SensorEntity):
         self._attr_icon = sensor_definition.get("icon")
 
         unit = sensor_definition.get("unit")
-        if unit == "W":
+        declared_class = sensor_definition.get("device_class")
+        self._attr_entity_registry_enabled_default = sensor_definition.get("enabled_default", True)
+        if declared_class:
+            # Catalogue-driven entity: the device class comes from the vendor's
+            # unit tag (attributes.UNIT_DEVICE_CLASS), so units Home Assistant
+            # knows natively but this class never handled — kW, kVA, mV, min —
+            # are published with their real unit instead of being dropped.
+            try:
+                self._attr_device_class = SensorDeviceClass(declared_class)
+            except ValueError:
+                self._attr_device_class = None
+            if unit:
+                self._attr_native_unit_of_measurement = unit
+            self._attr_state_class = (
+                SensorStateClass.TOTAL_INCREASING
+                if declared_class == "energy"
+                else SensorStateClass.MEASUREMENT
+            )
+        elif unit == "W":
             self._attr_device_class = SensorDeviceClass.POWER
             self._attr_native_unit_of_measurement = UnitOfPower.WATT
             self._attr_state_class = SensorStateClass.MEASUREMENT
@@ -194,6 +231,20 @@ class SolarOfThingsDeviceSensor(CoordinatorEntity, SensorEntity):
 
     @property
     def native_value(self):
+        definition = self._sensor_definition or {}
+        if definition.get("source") == "settings":
+            # Config mirror (CATALOGUE_CRITICAL_STATS): the value lives in the
+            # settings cache, never in the time series.
+            settings = (self.coordinator.data or {}).get("settings") or {}
+            entry = settings.get(self._sensor_key)
+            raw = entry.get("value") if isinstance(entry, dict) else entry
+            if raw is None:
+                return None
+            try:
+                return round(float(raw), 2)
+            except (TypeError, ValueError):
+                return None
+
         ts = (self.coordinator.data or {}).get("time_series") or {}
         val = ts.get(self._sensor_key)
         if val is None:

@@ -1,0 +1,338 @@
+"""Catalogue-driven entity discovery for Solar of Things.
+
+The vendor exposes the full attribute catalogue for a device at
+``/apis/device/query/attribute/group``.  Every attribute carries the flags the
+portal itself uses to decide what is a reading and what is a setting:
+
+``isStateAttribute``        a live reading (voltage, power, temperature, ...)
+``isConfigAttribute``       a setting
+``isWritableConfigAttribute`` that setting can be changed
+``enumValues``              the allowed values, with the labels the app shows
+``unit``                    the measurement unit, when there is one
+
+This module turns that payload into :class:`EntitySpec` objects.  It is
+deliberately free of Home Assistant imports and of I/O: parsing and
+classification are pure functions, so they can be unit-tested against a
+captured payload without a running instance.
+
+Design rules (see the project README):
+
+* The catalogue decides *which* entities exist — never a hardcoded key list.
+* A setting becomes a writable entity only when its key also appears in
+  ``CATALOGUE_LIMITS``.  Unknown settings are published read-only and
+  disabled, so a firmware we have never seen cannot grow a control whose
+  range nobody validated.
+* Entity names follow the vendor's own label (the one the portal shows),
+  except for keys that already have a live entity in the field — those keep
+  their historical name so entity ids, and with them the recorder history,
+  survive the migration.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Iterable
+
+from .const import (
+    CATALOGUE_CRITICAL_STATS,
+    CATALOGUE_DISABLED_GROUPS,
+    CATALOGUE_DISABLED_PREFIXES,
+    CATALOGUE_LIMITS,
+    CATALOGUE_SKIP_KEYS,
+    CATALOGUE_WINDOW_KEYS,
+    SENSOR_DEFINITIONS,
+    UNIT_DEVICE_CLASS,
+)
+
+PLATFORM_SENSOR = "sensor"
+PLATFORM_NUMBER = "number"
+PLATFORM_SELECT = "select"
+PLATFORM_SWITCH = "switch"
+PLATFORM_TEXT = "text"
+
+#: Keys the integration already publishes under its own name.  Reusing those
+#: names keeps the entity ids stable across the migration — an entity id is
+#: derived from the name on first creation only, but a *changed* name still
+#: renames the entity in the UI and looks like churn to the user.
+LEGACY_NAMES: dict[str, str] = {
+    key: definition["name"]
+    for key, definition in SENSOR_DEFINITIONS.items()
+    if isinstance(definition, dict) and definition.get("name")
+}
+
+
+@dataclass(frozen=True)
+class Attribute:
+    """One attribute from the device catalogue."""
+
+    key: str
+    name: str
+    unit: str
+    group: str
+    order: int
+    value_type: int
+    enum_values: tuple[tuple[str, str], ...]
+    is_state: bool
+    is_config: bool
+    is_writable: bool
+    is_readable: bool
+
+
+@dataclass(frozen=True)
+class EntitySpec:
+    """What the platforms should create for one catalogue attribute."""
+
+    key: str
+    platform: str
+    name: str
+    unit: str | None = None
+    device_class: str | None = None
+    icon: str | None = None
+    enabled_default: bool = True
+    options: tuple[str, ...] | None = None
+    limits: tuple[float, float, float] | None = None
+    read_only: bool = True
+    source: str = "time_series"      # or "settings" for a config mirror
+
+
+@dataclass(frozen=True)
+class Catalogue:
+    """A parsed device catalogue plus the protocol it was captured from."""
+
+    protocol: str
+    attributes: tuple[Attribute, ...] = ()
+
+    def by_key(self) -> dict[str, Attribute]:
+        return {attribute.key: attribute for attribute in self.attributes}
+
+    def state_keys(self) -> tuple[str, ...]:
+        """Keys worth requesting from the time-series endpoint."""
+        return tuple(
+            attribute.key
+            for attribute in self.attributes
+            if attribute.is_state and attribute.unit and attribute.key not in CATALOGUE_SKIP_KEYS
+        )
+
+
+def _coerce_str(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _enum_pairs(raw: Any) -> tuple[tuple[str, str], ...]:
+    """Return ((value, label), ...) from the nested ``enumValues`` payload."""
+    pairs: list[tuple[str, str]] = []
+    if not isinstance(raw, list):
+        return ()
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        value = entry.get("value")
+        label = entry.get("localeText") or entry.get("text") or ""
+        if value is None:
+            continue
+        pairs.append((str(value), str(label)))
+    return tuple(pairs)
+
+
+def parse_catalogue(payload: Any) -> Catalogue:
+    """Build a :class:`Catalogue` from the raw ``attribute/group`` response.
+
+    Accepts either the whole API envelope or its ``data`` block; anything
+    unexpected yields an empty catalogue rather than raising, so a broken
+    response degrades to "no entities" instead of a failed setup.
+    """
+    if not isinstance(payload, dict):
+        return Catalogue(protocol="")
+
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        data = payload
+    protocol = _coerce_str(data.get("gatherProtocolVersionId"))
+    groups = data.get("attributesGroups")
+    if not isinstance(groups, list):
+        return Catalogue(protocol=protocol)
+
+    attributes: list[Attribute] = []
+    for group in groups:
+        if not isinstance(group, dict):
+            continue
+        group_name = _coerce_str(group.get("name"))
+        for raw in group.get("attributes") or []:
+            if not isinstance(raw, dict):
+                continue
+            key = _coerce_str(raw.get("key"))
+            if not key:
+                continue
+            attributes.append(
+                Attribute(
+                    key=key,
+                    name=_coerce_str(raw.get("nameDisplay")) or _coerce_str(raw.get("name")) or key,
+                    unit=_coerce_str(raw.get("unit")),
+                    group=group_name,
+                    order=int(raw.get("orderNumber") or 0),
+                    value_type=int(raw.get("valueType") or 0),
+                    enum_values=_enum_pairs(raw.get("enumValues")),
+                    is_state=bool(raw.get("isStateAttribute")),
+                    is_config=bool(raw.get("isConfigAttribute")),
+                    is_writable=bool(raw.get("isWritableConfigAttribute")),
+                    is_readable=bool(raw.get("isReadableConfigAttribute")),
+                )
+            )
+    return Catalogue(protocol=protocol, attributes=tuple(attributes))
+
+
+def _is_disabled_by_default(attribute: Attribute) -> bool:
+    if attribute.group in CATALOGUE_DISABLED_GROUPS:
+        return True
+    return any(attribute.key.startswith(prefix) for prefix in CATALOGUE_DISABLED_PREFIXES)
+
+
+def _display_name(attribute: Attribute) -> str:
+    """Vendor label, unless an established name already exists for the key."""
+    return LEGACY_NAMES.get(attribute.key) or attribute.name
+
+
+def _unit_info(attribute: Attribute) -> tuple[str | None, str | None]:
+    """Map the vendor unit tag onto (unit, device_class)."""
+    tag = attribute.unit.strip()
+    if not tag:
+        return None, None
+    mapped = UNIT_DEVICE_CLASS.get(tag.lower())
+    if mapped is None:
+        # Unknown unit: keep it verbatim, publish without a device class.
+        return tag, None
+    unit, device_class = mapped
+    return unit, device_class
+
+
+def classify(attribute: Attribute) -> EntitySpec | None:
+    """Decide what — if anything — this attribute should become."""
+    if attribute.key in CATALOGUE_SKIP_KEYS:
+        return None
+
+    enabled = not _is_disabled_by_default(attribute)
+    name = _display_name(attribute)
+    unit, device_class = _unit_info(attribute)
+
+    # ---- settings -------------------------------------------------------
+    if attribute.is_config:
+        if not attribute.is_writable:
+            # Readable but not writable: a diagnostic reading, nothing more.
+            return EntitySpec(
+                key=attribute.key,
+                platform=PLATFORM_SENSOR,
+                name=name,
+                unit=unit,
+                device_class=device_class,
+                enabled_default=False,
+                read_only=True,
+                source="settings",
+            )
+        if attribute.key in CATALOGUE_WINDOW_KEYS or "~" in (attribute.unit or ""):
+            return EntitySpec(
+                key=attribute.key,
+                platform=PLATFORM_TEXT,
+                name=name,
+                enabled_default=enabled,
+                read_only=False,
+                source="settings",
+            )
+        if attribute.enum_values:
+            platform = PLATFORM_SWITCH if len(attribute.enum_values) == 2 else PLATFORM_SELECT
+            return EntitySpec(
+                key=attribute.key,
+                platform=platform,
+                name=name,
+                options=tuple(label for _value, label in attribute.enum_values),
+                enabled_default=enabled,
+                read_only=False,
+                source="settings",
+            )
+        limits = CATALOGUE_LIMITS.get(attribute.key)
+        if limits is not None:
+            return EntitySpec(
+                key=attribute.key,
+                platform=PLATFORM_NUMBER,
+                name=name,
+                unit=unit,
+                device_class=device_class,
+                limits=limits,
+                enabled_default=enabled,
+                read_only=False,
+                source="settings",
+            )
+        # Writable, numeric, but nobody validated its range: never expose a
+        # control for it.  A disabled read-only sensor still records history.
+        return EntitySpec(
+            key=attribute.key,
+            platform=PLATFORM_SENSOR,
+            name=name,
+            unit=unit,
+            device_class=device_class,
+            enabled_default=False,
+            read_only=True,
+            source="settings",
+        )
+
+    # ---- readings -------------------------------------------------------
+    if attribute.is_state:
+        if unit is None:
+            # Enum-ish state attributes (mode, status code, working mode) are
+            # not published yet: the sensor class has no enum handling and a
+            # raw numeric code is worse than nothing.
+            return None
+        return EntitySpec(
+            key=attribute.key,
+            platform=PLATFORM_SENSOR,
+            name=name,
+            unit=unit,
+            device_class=device_class,
+            enabled_default=enabled,
+            read_only=True,
+            source="time_series",
+        )
+
+    return None
+
+
+def build_specs(catalogue: Catalogue) -> dict[str, EntitySpec]:
+    """Classify every attribute, keeping the first spec per key."""
+    specs: dict[str, EntitySpec] = {}
+    for attribute in catalogue.attributes:
+        spec = classify(attribute)
+        if spec is not None and spec.key not in specs:
+            specs[spec.key] = spec
+    # Settings that deserve a statistics-grade sensor of their own.  They are
+    # fed from the settings cache, not from the time series, and stay disabled
+    # by default so they do not clutter the device page.
+    for key, (name, unit) in CATALOGUE_CRITICAL_STATS.items():
+        if key in specs:
+            continue
+        specs[key] = EntitySpec(
+            key=key,
+            platform=PLATFORM_SENSOR,
+            name=name,
+            unit=unit,
+            device_class=UNIT_DEVICE_CLASS.get(unit.lower(), (None, None))[1],
+            enabled_default=False,
+            read_only=True,
+            source="settings",
+        )
+    return specs
+
+
+def sensor_definitions(specs: Iterable[EntitySpec]) -> dict[str, dict[str, Any]]:
+    """Shape specs the way the existing sensor classes expect a definition."""
+    definitions: dict[str, dict[str, Any]] = {}
+    for spec in specs:
+        if spec.platform != PLATFORM_SENSOR:
+            continue
+        definitions[spec.key] = {
+            "name": spec.name,
+            "unit": spec.unit,
+            "device_class": spec.device_class,
+            "icon": spec.icon,
+            "enabled_default": spec.enabled_default,
+            "source": spec.source,
+        }
+    return definitions

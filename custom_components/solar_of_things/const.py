@@ -65,6 +65,7 @@ SUMMARY_CATEGORY    = "pvInverterElectricityQuantityClass"
 # as a query parameter.  Write sends one setting key+value per call.
 API_SETTINGS_GET   = "/apis/remote/device/configs/cache/get"  # ?deviceId=<id>
 API_SETTINGS_SET   = "/apis/remote/device/config/write"       # ?deviceId=<id>
+API_ATTRIBUTE_GROUPS = "/apis/device/query/attribute/group"  # ?deviceId=<id>
 API_DEVICE_LIST    = "/apis/device/list"
 # Stations on the logged-in account (POST {"page", "count"}); the portal's own
 # JS calls it after login.  Found by the #42 reporter, drives the config-flow
@@ -484,4 +485,83 @@ SETTING_KEY_ALIASES: dict[str, tuple[str, ...]] = {
     "batteryChargeLimit": ("batteryChargeLimit",),
     "batteryDischargeLimit": ("batteryDischargeLimit",),
     "gridChargeLimit": ("gridChargeLimit",),
+}
+
+
+# ---------------------------------------------------------------------------
+# Catalogue-driven entities (attributes.py)
+# ---------------------------------------------------------------------------
+# The vendor catalogue states what exists; these tables only say how to render
+# it.  Keeping them data-only means attributes.py stays a pure function that
+# can be tested against a captured payload.
+
+#: Vendor unit tag (lower-case) -> (unit as Home Assistant should see it,
+#: device class).  A tag missing here is still published verbatim, just
+#: without a device class, so a new firmware never loses a reading.
+UNIT_DEVICE_CLASS: dict[str, tuple[str, str | None]] = {
+    "v": ("V", "voltage"),
+    "mv": ("mV", "voltage"),
+    "a": ("A", "current"),
+    "w": ("W", "power"),
+    "kw": ("kW", "power"),
+    "va": ("VA", None),
+    "kva": ("kVA", None),
+    "wh": ("Wh", "energy"),
+    "kwh": ("kWh", "energy"),
+    "hz": ("Hz", "frequency"),
+    "°c": ("°C", "temperature"),
+    "℃": ("°C", "temperature"),
+    "min": ("min", "duration"),
+    "h": ("h", "duration"),
+    "day": ("d", "duration"),
+    "%": ("%", None),
+}
+
+#: Attributes that must never be published.  All three are one-shot commands
+#: that wipe state on the device — there is no safe entity shape for them.
+CATALOGUE_SKIP_KEYS: frozenset[str] = frozenset(
+    {
+        "clearFaultInformation",
+        "clearPowerGeneration",
+        "controlParametersToDefaultValue",
+        # Not a command, but a second name for acOutputActivePower: the portal
+        # labels both "Output Active Power" and they always agree.
+        "load_power",
+    }
+)
+
+#: Groups whose entities are created disabled: the portal shows them only when
+#: a BMS is actually wired, and 39 permanently-empty entities are noise.
+CATALOGUE_DISABLED_GROUPS: frozenset[str] = frozenset({"BMS Status"})
+
+#: Keys created disabled by default (per-cell voltages and friends).
+CATALOGUE_DISABLED_PREFIXES: tuple[str, ...] = ("tqf",)
+
+#: Settings the device accepts as a single "HH:MM~HH:MM" string.
+CATALOGUE_WINDOW_KEYS: frozenset[str] = frozenset(
+    {"acChargingTime", "batteryEnergyGridFeedingTime"}
+)
+
+#: Ranges for settings that may be exposed as writable controls.  A key that is
+#: not listed here is *never* turned into a control, however writable the
+#: catalogue claims it is: the API publishes no min/max, so an unvalidated
+#: range is how an automation ends up rewriting a 240 V input limit to 120 V.
+#:
+#: Only family-independent limits live here today (currents).  Voltage limits
+#: need a per-voltage-family table (24 V vs 48 V packs) and are added when the
+#: controls are wired up.
+CATALOGUE_LIMITS: dict[str, tuple[float, float, float]] = {
+    "maximumChargingCurrentSetting": (1.0, 200.0, 1.0),
+    "maximumMainsChargingCurrentSetting": (1.0, 200.0, 1.0),
+    "dischargeCurrentLimit": (1.0, 300.0, 1.0),
+}
+
+#: Settings worth their own statistics-grade sensor.  They are config values,
+#: so the time series never carries them; the sensor is fed from the settings
+#: cache and created disabled, to be enabled deliberately.
+CATALOGUE_CRITICAL_STATS: dict[str, tuple[str, str]] = {
+    "maximumChargingCurrentSetting": ("Maximum Charging Current Setting", "A"),
+    "maximumMainsChargingCurrentSetting": ("Maximum Mains Charging Current Setting", "A"),
+    "dischargeCurrentLimit": ("Discharge Current Limit", "A"),
+    "batteryFloatChargingVoltageSetting": ("Battery Float Charging Voltage Setting", "V"),
 }
