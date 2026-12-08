@@ -1154,7 +1154,7 @@ class SolarOfThingsAPI:
             ("batterySOC", "batteryCapacity"),
         ]
 
-        keys = [
+        default_keys = [
             "pvInputPower",
             "pvPower",
             "acOutputActivePower",
@@ -1173,10 +1173,11 @@ class SolarOfThingsAPI:
             "acInputVoltage",
         ]
 
-        if keys:
-            # Catalogue-driven: ask for exactly the attributes this device
-            # declares as readings instead of a fixed list.
-            keys = list(dict.fromkeys(keys))
+        # Catalogue-driven callers pass the list of attributes their device
+        # declares as readings; without one, the historical default applies.
+        # (Assigning the defaults to `keys` would have clobbered the argument
+        # before it was ever read.)
+        keys = list(dict.fromkeys(keys or default_keys))
 
         request_body = {
             "deviceId": device_id,
@@ -1200,8 +1201,13 @@ class SolarOfThingsAPI:
 
         latest_values: dict[str, Any] = {}
         for key, arr in fields.items():
-            if isinstance(arr, list) and arr:
-                latest_values[key] = arr[-1]
+            if not isinstance(arr, list) or not arr:
+                continue
+            # The series is sparse: the newest sample can be null while older
+            # ones in the same window carry a value (#35 did the same for the
+            # energy-flow gap fill).
+            value = next((item for item in reversed(arr) if item is not None), None)
+            latest_values[key] = value
 
         # Some inverter models (e.g. Siseli HPVINV02) report pvInputPower,
         # acOutputActivePower and batterySOC under an alternate key name

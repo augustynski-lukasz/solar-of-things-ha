@@ -38,15 +38,22 @@ def _device_definitions(catalogue: Any) -> dict[str, dict]:
     firmware reports.  The static table is only a fallback for the window
     between setup and the first successful discovery.
     """
-    if catalogue is not None:
-        definitions = sensor_definitions(build_specs(catalogue).values())
-        if definitions:
-            return definitions
-    return {
+    legacy = {
         key: definition
         for key, definition in SENSOR_DEFINITIONS.items()
         if not key.startswith(STATION_SENSOR_PREFIXES)
     }
+    if catalogue is None:
+        return legacy
+
+    # Union, not replacement.  The catalogue and the time-series endpoint use
+    # different vocabularies — the catalogue calls a reading "batteryCapacity"
+    # while the series (and every existing entity) calls it "batterySOC" — so
+    # a catalogue-only set would silently drop entities that already work.
+    definitions = sensor_definitions(build_specs(catalogue).values())
+    for key, definition in legacy.items():
+        definitions.setdefault(key, definition)
+    return definitions or legacy
 
 # Map sensor key → translation_key (snake_case)
 _TRANSLATION_KEYS: dict[str, str] = {
@@ -165,7 +172,11 @@ class SolarOfThingsDeviceSensor(CoordinatorEntity, SensorEntity):
         self._attr_translation_key = _TRANSLATION_KEYS.get(sensor_key)
         # Fallback name if no translation key
         if not self._attr_translation_key:
-            self._attr_name = f"{device_name} {sensor_definition['name']}"
+            # has_entity_name is True: Home Assistant composes the device name
+            # with this one for both the friendly name and the entity id, so
+            # repeating the device name here produced
+            # sensor.<device>_<device>_<attribute>.
+            self._attr_name = sensor_definition["name"]
         self._attr_unique_id = f"{DOMAIN}_{station_id}_{device_id}_{sensor_key}"
         self._attr_icon = sensor_definition.get("icon")
 

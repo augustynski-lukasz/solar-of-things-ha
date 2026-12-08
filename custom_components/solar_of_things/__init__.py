@@ -69,6 +69,50 @@ CATALOGUE_CACHE_VERSION = 1
 CATALOGUE_TTL = timedelta(hours=24)
 
 
+def _compact_catalogue(payload: dict[str, Any]) -> dict[str, Any]:
+    """Trim the catalogue before caching it.
+
+    The raw response is ~1 MB because every enum value carries a dozen
+    translations this integration never reads.  Keeping only the fields that
+    drive entity creation brings the cache down to a few tens of kilobytes.
+    """
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    keep = (
+        "key",
+        "nameDisplay",
+        "name",
+        "unit",
+        "orderNumber",
+        "valueType",
+        "isStateAttribute",
+        "isConfigAttribute",
+        "isWritableConfigAttribute",
+        "isReadableConfigAttribute",
+    )
+    groups = []
+    for group in data.get("attributesGroups") or []:
+        if not isinstance(group, dict):
+            continue
+        attributes = []
+        for attribute in group.get("attributes") or []:
+            if not isinstance(attribute, dict):
+                continue
+            compact = {field: attribute.get(field) for field in keep}
+            compact["enumValues"] = [
+                {"value": enum.get("value"), "text": enum.get("text")}
+                for enum in attribute.get("enumValues") or []
+                if isinstance(enum, dict)
+            ]
+            attributes.append(compact)
+        groups.append({"name": group.get("name"), "attributes": attributes})
+    return {
+        "data": {
+            "gatherProtocolVersionId": data.get("gatherProtocolVersionId"),
+            "attributesGroups": groups,
+        }
+    }
+
+
 class _CatalogueStore(Store):
     """Per-device on-disk cache of the raw attribute catalogue."""
 
@@ -105,7 +149,10 @@ async def _async_load_catalogue(
 
     if isinstance(fresh, dict) and fresh:
         await store.async_save(
-            {"fetched_at": dt_util.utcnow().isoformat(), "payload": fresh}
+            {
+                "fetched_at": dt_util.utcnow().isoformat(),
+                "payload": _compact_catalogue(fresh),
+            }
         )
         return parse_catalogue(fresh)
     return parse_catalogue(payload if isinstance(payload, dict) else {})
