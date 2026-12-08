@@ -274,7 +274,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             entry=entry,
             catalogue=catalogue,
         )
-        await c.async_config_entry_first_refresh()
+
+        # Setup must not wait for telemetry.  The settings cache is small and
+        # tells us which controls the device has and which battery family it
+        # is, so it is fetched here; the time-series poll (a hundred keys) runs
+        # in the background and fills the sensors a few seconds later.
+        try:
+            settings = await hass.async_add_executor_job(api.fetch_settings, device_id)
+        except Exception as err:  # noqa: BLE001 — start degraded, poll later
+            _LOGGER.warning(
+                "SolarOfThings device %s: settings prefetch failed (%s); "
+                "controls will fill in on the next poll",
+                device_id,
+                err,
+            )
+            settings = {}
+
+        c.data = {
+            "time_series": {},
+            "settings": settings or {},
+            "device": device_id,
+            "station_id": station_id,
+            "device_meta": dev,
+        }
+        hass.async_create_background_task(
+            c.async_refresh(), name=f"{DOMAIN}_first_poll_{device_id}"
+        )
         device_coordinators[device_id] = c
 
     # Battery voltage family decides which ranges the voltage controls may

@@ -1181,7 +1181,10 @@ class SolarOfThingsAPI:
 
         request_body = {
             "deviceId": device_id,
-            "count": 2000,
+            # Only the newest sample per key is used, and the series is sampled
+            # every few minutes: 50 points cover several hours without asking
+            # the API for 2000 rows per key on every poll.
+            "count": 50,
             "page": 1,
             "fromTime": self._format_time(start_time),
             "toTime": self._format_time(end_time),
