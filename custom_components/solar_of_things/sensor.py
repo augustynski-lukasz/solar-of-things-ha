@@ -31,7 +31,7 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
-def _device_definitions(catalogue: Any) -> dict[str, dict]:
+def _device_definitions(catalogue: Any, voltage_family: int | None = None) -> dict[str, dict]:
     """Sensor definitions for one device.
 
     The catalogue is the source of truth: it lists exactly the attributes this
@@ -96,12 +96,13 @@ async def async_setup_entry(
 
     entities: list[SensorEntity] = []
     catalogues: dict[str, Any] = data.get("catalogues") or {}
+    voltage_family = data.get("voltage_family")
 
     # Per-device sensors
     for device_id, coordinator in device_coordinators.items():
         device_name = (coordinator.device_meta or {}).get("name") or device_id
 
-        definitions = _device_definitions(catalogues.get(device_id))
+        definitions = _device_definitions(catalogues.get(device_id), voltage_family)
         for key, definition in definitions.items():
             entities.append(
                 SolarOfThingsDeviceSensor(

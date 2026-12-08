@@ -11,6 +11,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import resolve_setting_key
 from .device import inverter_device_info
+from .attributes import PLATFORM_SELECT, build_specs
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -45,15 +46,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     device_coordinators = data["device_coordinators"]
 
     entities: list[SelectEntity] = []
+    catalogues = data.get("catalogues") or {}
+    voltage_family = data.get("voltage_family")
 
     for device_id, coordinator in device_coordinators.items():
         device_name = (coordinator.device_meta or {}).get("name") or device_id
-        entities.extend(
-            [
-                SolarOfThingsOperatingModeSelect(api, coordinator, station_id, device_id, device_name),
-                SolarOfThingsBatteryPrioritySelect(api, coordinator, station_id, device_id, device_name),
-            ]
-        )
+        catalogue = catalogues.get(device_id)
+        specs = [
+            spec
+            for spec in build_specs(catalogue, voltage_family).values()
+            if spec.platform == PLATFORM_SELECT
+        ] if catalogue else []
+
+        if specs:
+            entities.extend(
+                SolarOfThingsCatalogueSelect(
+                    api, coordinator, station_id, device_id, device_name, spec
+                )
+                for spec in specs
+            )
+        else:
+            entities.extend(
+                [
+                    SolarOfThingsOperatingModeSelect(api, coordinator, station_id, device_id, device_name),
+                    SolarOfThingsBatteryPrioritySelect(api, coordinator, station_id, device_id, device_name),
+                ]
+            )
 
     async_add_entities(entities)
 
@@ -90,6 +108,51 @@ class _BaseSelect(CoordinatorEntity, SelectEntity):
             return False
         settings = (self.coordinator.data or {}).get("settings")
         return resolve_setting_key(settings, self._canonical_key) is not None
+
+
+class SolarOfThingsCatalogueSelect(_BaseSelect):
+    """An enum setting whose values and labels came from the catalogue."""
+
+    def __init__(
+        self,
+        api,
+        coordinator,
+        station_id: str,
+        device_id: str,
+        device_name: str,
+        spec,
+    ) -> None:
+        super().__init__(api, coordinator, station_id, device_id, device_name)
+        self._spec = spec
+        self._canonical_key = spec.key
+        self._attr_name = spec.name
+        self._attr_unique_id = f"{DOMAIN}_{station_id}_{device_id}_{spec.key}"
+        self._attr_options = [label for _value, label in spec.choices]
+
+    def _raw_value(self) -> str | None:
+        settings = (self.coordinator.data or {}).get("settings") or {}
+        key = resolve_setting_key(settings, self._canonical_key)
+        entry = settings.get(key) if key else None
+        raw = entry.get("value") if isinstance(entry, dict) else entry
+        return None if raw is None else str(raw)
+
+    @property
+    def current_option(self) -> str | None:
+        raw = self._raw_value()
+        for value, label in self._spec.choices:
+            if value == raw:
+                return label
+        return None
+
+    async def async_select_option(self, option: str) -> None:
+        for value, label in self._spec.choices:
+            if label == option:
+                await self.hass.async_add_executor_job(
+                    self._api._write_setting, self._device_id, self._canonical_key, value
+                )
+                await self.coordinator.async_request_refresh()
+                return
+        raise ValueError(f"{option!r} is not a valid option for {self.entity_id}")
 
 
 class SolarOfThingsOperatingModeSelect(_BaseSelect):

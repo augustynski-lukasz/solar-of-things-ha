@@ -527,6 +527,11 @@ CATALOGUE_SKIP_KEYS: frozenset[str] = frozenset(
         # Not a command, but a second name for acOutputActivePower: the portal
         # labels both "Output Active Power" and they always agree.
         "load_power",
+        # Remote control channels: one-shot actions with no heartbeat value, so
+        # an entity would sit permanently unavailable and could fire the action
+        # by accident.  Hiding them is the safe reading of "do not automate".
+        "remoteOnOffSetting",
+        "remoteActivationOfTheSecondOutput",
     }
 )
 
@@ -559,6 +564,25 @@ CATALOGUE_LIMITS: dict[str, tuple[float, float, float]] = {
 #: Settings worth their own statistics-grade sensor.  They are config values,
 #: so the time series never carries them; the sensor is fed from the settings
 #: cache and created disabled, to be enabled deliberately.
+#: Battery-voltage settings we are willing to expose as controls, expressed
+#: for a 24 V pack.  A 48 V pack scales every bound by 2 — these are all pack
+#: voltages, so the ratio holds; AC settings (mains thresholds, output set
+#: voltage) are deliberately absent, because they do not scale with the pack
+#: and a wrong bound there is exactly the "240 V becomes 120 V" failure.
+CATALOGUE_BATTERY_VOLTAGE_LIMITS_24V: dict[str, tuple[float, float, float]] = {
+    "batteryConstantChargingVoltageSetting": (26.0, 30.0, 0.1),
+    "batteryFloatChargingVoltageSetting": (26.0, 29.5, 0.1),
+    "batteryEqualizationVoltageSetting": (27.0, 31.0, 0.1),
+    "batteryRechargeVoltageSetting": (20.0, 27.5, 0.1),
+    "batteryRedischargeVoltageSetting": (22.0, 30.0, 0.1),
+    "batteryCutOffVoltageSetting": (18.0, 24.0, 0.1),
+    "lowBatteryAlarmVoltageSetting": (18.0, 24.0, 0.1),
+    "batteryOvervoltageShutdownVoltage": (24.0, 34.0, 0.1),
+    "restartVoltageAfterLowPower": (20.0, 28.0, 0.1),
+    "returnToBatteryModeVoltage": (22.0, 30.0, 0.1),
+    "returnToMainsModeVoltage": (18.0, 26.0, 0.1),
+}
+
 CATALOGUE_CRITICAL_STATS: dict[str, tuple[str, str]] = {
     "maximumChargingCurrentSetting": ("Maximum Charging Current Setting", "A"),
     "maximumMainsChargingCurrentSetting": ("Maximum Mains Charging Current Setting", "A"),

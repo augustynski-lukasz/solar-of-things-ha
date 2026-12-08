@@ -12,6 +12,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import resolve_setting_key
 from .device import inverter_device_info
+from .attributes import PLATFORM_NUMBER, build_specs
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -30,18 +31,37 @@ async def async_setup_entry(
     device_coordinators = data["device_coordinators"]
 
     entities: list[NumberEntity] = []
+    catalogues = data.get("catalogues") or {}
+    voltage_family = data.get("voltage_family")
 
     for device_id, coordinator in device_coordinators.items():
         device_name = (coordinator.device_meta or {}).get("name") or device_id
-        entities.extend(
-            [
-                SolarOfThingsBatteryChargeLimitNumber(api, coordinator, station_id, device_id, device_name),
-                SolarOfThingsBatteryDischargeLimitNumber(api, coordinator, station_id, device_id, device_name),
-                SolarOfThingsGridChargeLimitNumber(api, coordinator, station_id, device_id, device_name),
-                SolarOfThingsMaxChargingCurrentNumber(api, coordinator, station_id, device_id, device_name),
-                SolarOfThingsMaxMainsChargingCurrentNumber(api, coordinator, station_id, device_id, device_name),
-            ]
-        )
+        catalogue = catalogues.get(device_id)
+        specs = [
+            spec
+            for spec in build_specs(catalogue, voltage_family).values()
+            if spec.platform == PLATFORM_NUMBER
+        ] if catalogue else []
+
+        if specs:
+            # Catalogue wins: the device told us which settings it has and we
+            # have a validated range for each one.
+            entities.extend(
+                SolarOfThingsCatalogueNumber(
+                    api, coordinator, station_id, device_id, device_name, spec
+                )
+                for spec in specs
+            )
+        else:
+            entities.extend(
+                [
+                    SolarOfThingsBatteryChargeLimitNumber(api, coordinator, station_id, device_id, device_name),
+                    SolarOfThingsBatteryDischargeLimitNumber(api, coordinator, station_id, device_id, device_name),
+                    SolarOfThingsGridChargeLimitNumber(api, coordinator, station_id, device_id, device_name),
+                    SolarOfThingsMaxChargingCurrentNumber(api, coordinator, station_id, device_id, device_name),
+                    SolarOfThingsMaxMainsChargingCurrentNumber(api, coordinator, station_id, device_id, device_name),
+                ]
+            )
 
     async_add_entities(entities)
 
@@ -97,6 +117,42 @@ class _BaseNumber(CoordinatorEntity, NumberEntity):
             return float(raw)
         except (TypeError, ValueError):
             return None
+
+
+class SolarOfThingsCatalogueNumber(_BaseNumber):
+    """A writable numeric setting that the device catalogue described.
+
+    The bounds come from CATALOGUE_LIMITS / CATALOGUE_BATTERY_VOLTAGE_LIMITS,
+    never from the API: a setting without a validated range is published
+    read-only by attributes.classify() and never reaches this class.
+    """
+
+    def __init__(
+        self,
+        api,
+        coordinator,
+        station_id: str,
+        device_id: str,
+        device_name: str,
+        spec,
+    ) -> None:
+        super().__init__(api, coordinator, station_id, device_id, device_name)
+        self._spec = spec
+        self._setting_key = spec.key
+        self._attr_name = spec.name
+        self._attr_unique_id = f"{DOMAIN}_{station_id}_{device_id}_{spec.key}"
+        low, high, step = spec.limits
+        self._attr_native_min_value = low
+        self._attr_native_max_value = high
+        self._attr_native_step = step
+        if spec.unit:
+            self._attr_native_unit_of_measurement = spec.unit
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.hass.async_add_executor_job(
+            self._api._write_setting, self._device_id, self._setting_key, value
+        )
+        await self.coordinator.async_request_refresh()
 
 
 class SolarOfThingsBatteryChargeLimitNumber(_BaseNumber):

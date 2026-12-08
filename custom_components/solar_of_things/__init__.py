@@ -37,7 +37,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import SolarOfThingsAPI, TokenExpiredError
-from .attributes import Catalogue, parse_catalogue
+from .attributes import Catalogue, detect_voltage_family, parse_catalogue
 from .const import (
     DOMAIN,
     CONF_USER_ID,
@@ -277,6 +277,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await c.async_config_entry_first_refresh()
         device_coordinators[device_id] = c
 
+    # Battery voltage family decides which ranges the voltage controls may
+    # be offered with; unknown means "no voltage controls at all".
+    voltage_family = None
+    for coordinator in device_coordinators.values():
+        voltage_family = detect_voltage_family((coordinator.data or {}).get("settings"))
+        if voltage_family is not None:
+            break
+
     hass.data[DOMAIN][entry.entry_id] = {
         "api": api,
         "station_id": station_id,
@@ -284,6 +292,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "device_coordinators": device_coordinators,
         "devices": devices,
         "catalogues": catalogues,
+        "voltage_family": voltage_family,
     }
 
     # Register the station hub device BEFORE the platforms are forwarded, so

@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable
 
 from .const import (
+    CATALOGUE_BATTERY_VOLTAGE_LIMITS_24V,
     CATALOGUE_CRITICAL_STATS,
     CATALOGUE_DISABLED_GROUPS,
     CATALOGUE_DISABLED_PREFIXES,
@@ -90,6 +91,7 @@ class EntitySpec:
     icon: str | None = None
     enabled_default: bool = True
     options: tuple[str, ...] | None = None
+    choices: tuple[tuple[str, str], ...] = ()
     limits: tuple[float, float, float] | None = None
     read_only: bool = True
     source: str = "time_series"      # or "settings" for a config mirror
@@ -187,6 +189,41 @@ def _is_disabled_by_default(attribute: Attribute) -> bool:
     return any(attribute.key.startswith(prefix) for prefix in CATALOGUE_DISABLED_PREFIXES)
 
 
+def detect_voltage_family(settings: Any) -> int | None:
+    """Return 24 or 48 from the pack's own constant-charging voltage.
+
+    Guessing the family from a model name would be another table to maintain;
+    the device already tells us, and when it does not the answer is ``None`` —
+    which means "no voltage controls", never a default.
+    """
+    if not isinstance(settings, dict):
+        return None
+    entry = settings.get("batteryConstantChargingVoltageSetting")
+    raw = entry.get("value") if isinstance(entry, dict) else entry
+    try:
+        voltage = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if 20.0 <= voltage <= 32.0:
+        return 24
+    if 40.0 <= voltage <= 62.0:
+        return 48
+    return None
+
+
+def limits_for(key: str, voltage_family: int | None) -> tuple[float, float, float] | None:
+    """Ranges a writable setting may be offered with, or None to stay read-only."""
+    limits = CATALOGUE_LIMITS.get(key)
+    if limits is not None:
+        return limits
+    base = CATALOGUE_BATTERY_VOLTAGE_LIMITS_24V.get(key)
+    if base is None or voltage_family is None:
+        return None
+    scale = voltage_family / 24.0
+    low, high, step = base
+    return (round(low * scale, 2), round(high * scale, 2), step)
+
+
 def _display_name(attribute: Attribute) -> str:
     """Vendor label, unless an established name already exists for the key."""
     return LEGACY_NAMES.get(attribute.key) or attribute.name
@@ -205,7 +242,7 @@ def _unit_info(attribute: Attribute) -> tuple[str | None, str | None]:
     return unit, device_class
 
 
-def classify(attribute: Attribute) -> EntitySpec | None:
+def classify(attribute: Attribute, voltage_family: int | None = None) -> EntitySpec | None:
     """Decide what — if anything — this attribute should become."""
     if attribute.key in CATALOGUE_SKIP_KEYS:
         return None
@@ -244,11 +281,12 @@ def classify(attribute: Attribute) -> EntitySpec | None:
                 platform=platform,
                 name=name,
                 options=tuple(label for _value, label in attribute.enum_values),
+                choices=attribute.enum_values,
                 enabled_default=enabled,
                 read_only=False,
                 source="settings",
             )
-        limits = CATALOGUE_LIMITS.get(attribute.key)
+        limits = limits_for(attribute.key, voltage_family)
         if limits is not None:
             return EntitySpec(
                 key=attribute.key,
@@ -295,11 +333,13 @@ def classify(attribute: Attribute) -> EntitySpec | None:
     return None
 
 
-def build_specs(catalogue: Catalogue) -> dict[str, EntitySpec]:
+def build_specs(
+    catalogue: Catalogue, voltage_family: int | None = None
+) -> dict[str, EntitySpec]:
     """Classify every attribute, keeping the first spec per key."""
     specs: dict[str, EntitySpec] = {}
     for attribute in catalogue.attributes:
-        spec = classify(attribute)
+        spec = classify(attribute, voltage_family)
         if spec is not None and spec.key not in specs:
             specs[spec.key] = spec
     # Settings that deserve a statistics-grade sensor of their own.  They are

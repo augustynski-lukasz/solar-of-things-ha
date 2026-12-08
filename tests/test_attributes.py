@@ -265,3 +265,42 @@ def test_sensor_definitions_only_exports_sensors():
     assert definitions["batteryVoltage"]["source"] == "time_series"
     # A control must not leak into the sensor platform.
     assert "maximumChargingCurrentSetting" not in definitions
+
+
+def test_voltage_limits_scale_with_the_battery_family():
+    from custom_components.solar_of_things.attributes import detect_voltage_family, limits_for
+
+    key = "batteryConstantChargingVoltageSetting"
+    limits_24 = limits_for(key, 24)
+    limits_48 = limits_for(key, 48)
+
+    assert limits_24 == (26.0, 30.0, 0.1)
+    assert limits_48 == (52.0, 60.0, 0.1)
+    # Without a known family there is no range, so no control.
+    assert limits_for(key, None) is None
+
+
+def test_voltage_family_detection():
+    from custom_components.solar_of_things.attributes import detect_voltage_family
+
+    assert detect_voltage_family({"batteryConstantChargingVoltageSetting": {"value": 29.1}}) == 24
+    assert detect_voltage_family({"batteryConstantChargingVoltageSetting": {"value": 58.4}}) == 48
+    assert detect_voltage_family({"batteryConstantChargingVoltageSetting": {"value": 0}}) is None
+    assert detect_voltage_family({}) is None
+
+
+def test_ac_voltage_settings_never_become_controls():
+    """Mains/output AC voltage must not scale with the battery pack."""
+    spec = classify(
+        _attr(
+            key="lowPointOfMainsPowerLossVoltage",
+            unit="V",
+            is_config=True,
+            is_writable=True,
+        ),
+        voltage_family=24,
+    )
+
+    assert spec is not None
+    assert spec.platform == PLATFORM_SENSOR
+    assert spec.enabled_default is False
