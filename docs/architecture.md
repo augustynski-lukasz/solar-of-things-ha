@@ -23,7 +23,7 @@ config entry (user/password/station/timezone)
                  ├── probe      /deviceState/.../state/latest    (what this unit sends)
                  ├── readings   /deviceState/.../history/v1      (time series)
                  ├── settings   /remote/device/configs/cache/get
-                 └── energy     /deviceState/.../energy/flow/v1  (fallback + extras)
+                 └── energy     /deviceState/.../energy/flow/v1  (fallback + PV string split)
 ```
 
 ## Three layers, in order of authority

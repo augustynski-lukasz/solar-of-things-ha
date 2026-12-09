@@ -240,57 +240,6 @@ ENERGY_FLOW_UNVERIFIED: tuple[str, ...] = (
                            # field has no confirmed use yet.
 )
 
-# ─── Extra energy-flow sensors (#41) ───────────────────────────────────────────
-# Fields some firmware reports ONLY on the energy-flow endpoint, published under
-# their own key.  Confirmed on the Gospower via RWB1 (#41, 2026-10-13 capture),
-# where every one carries a unit tag.  A field is published only when its tag
-# matches the expected unit (case-insensitive: the same capture tags
-# loadConsumedEnergyOfDay "kWH"), so an untagged or differently-scaled field
-# reads unknown instead of a guessed number.  Entities are created only for
-# fields the device actually reports, so other models gain no dead sensors.
-# Each entry: field -> (name, sensor unit, {tag(lower): factor to sensor unit}, icon)
-_KWH = {"kwh": 1.0}
-ENERGY_FLOW_EXTRA_SENSORS: dict[str, tuple[str, str, dict[str, float], str]] = {
-    "generationPower":         ("Generation Power", "W", {"w": 1.0, "kw": 1000.0}, "mdi:solar-power"),
-    "loadPercentage":          ("Load Percentage", "%", {"%": 1.0}, "mdi:gauge"),
-    "pvVoltage":               ("PV Voltage", "V", {"v": 1.0}, "mdi:solar-panel"),
-    "pvGeneratedEnergyOfDay":  ("PV Generated Today", "kWh", _KWH, "mdi:solar-power"),
-    "loadConsumedEnergyOfDay":   ("Load Energy Today", "kWh", _KWH, "mdi:home-lightning-bolt"),
-    "loadConsumedEnergyOfMonth": ("Load Energy This Month", "kWh", _KWH, "mdi:home-lightning-bolt"),
-    "loadConsumedEnergyOfYear":  ("Load Energy This Year", "kWh", _KWH, "mdi:home-lightning-bolt"),
-    "totalLoadConsumedEnergy":   ("Load Energy Total", "kWh", _KWH, "mdi:home-lightning-bolt"),
-    "batteryChargingOfThisDay":    ("Battery Charged Today", "kWh", _KWH, "mdi:battery-arrow-up"),
-    "batteryChargingOfThisMonth":  ("Battery Charged This Month", "kWh", _KWH, "mdi:battery-arrow-up"),
-    "batteryChargingOfThisYear":   ("Battery Charged This Year", "kWh", _KWH, "mdi:battery-arrow-up"),
-    "totalBatteryChargingEnergy":  ("Battery Charged Total", "kWh", _KWH, "mdi:battery-arrow-up"),
-    "batteryDischargeOfThisDay":   ("Battery Discharged Today", "kWh", _KWH, "mdi:battery-arrow-down"),
-    "batteryDischargeOfThisMonth": ("Battery Discharged This Month", "kWh", _KWH, "mdi:battery-arrow-down"),
-    "batteryDischargeOfThisYear":  ("Battery Discharged This Year", "kWh", _KWH, "mdi:battery-arrow-down"),
-    "totalBatteryDischargeEnergy": ("Battery Discharged Total", "kWh", _KWH, "mdi:battery-arrow-down"),
-    "consumedEnergyFromGridOfThisDay":   ("Grid Import Energy Today", "kWh", _KWH, "mdi:transmission-tower-import"),
-    "consumedEnergyFromGridOfThisMonth": ("Grid Import Energy This Month", "kWh", _KWH, "mdi:transmission-tower-import"),
-    "consumedEnergyFromGridOfThisYear":  ("Grid Import Energy This Year", "kWh", _KWH, "mdi:transmission-tower-import"),
-    "totalConsumedEnergyFromGrid":       ("Grid Import Energy Total", "kWh", _KWH, "mdi:transmission-tower-import"),
-    "generatedEnergyToGridOfThisDay":    ("Grid Export Energy Today", "kWh", _KWH, "mdi:transmission-tower-export"),
-    "generatedEnergyToGridOfThisMonth":  ("Grid Export Energy This Month", "kWh", _KWH, "mdi:transmission-tower-export"),
-    "generatedEnergyToGridOfThisYear":   ("Grid Export Energy This Year", "kWh", _KWH, "mdi:transmission-tower-export"),
-    "totalGeneratedEnergyToGrid":        ("Grid Export Energy Total", "kWh", _KWH, "mdi:transmission-tower-export"),
-    # Manyi UD10048AM (#49, 2026-10-23 capture), all unit-tagged; names follow
-    # the portal's labels.  controllerChargingCurrent is the solar charge
-    # controller's current INTO the battery, not panel current.  inputVoltage
-    # is kept as its own entity rather than feeding Grid Voltage: no capture
-    # yet shows what other models mean by the bare name.  Temperatures arrive
-    # tagged both "°C" and "℃" (U+2103) in the same payload.
-    "controllerChargingCurrent": ("Solar Charging Current", "A", {"a": 1.0}, "mdi:solar-power"),
-    "inverterChargingCurrent":   ("Inverter Charging Current", "A", {"a": 1.0}, "mdi:battery-charging"),
-    "inputVoltage":              ("Input Voltage", "V", {"v": 1.0}, "mdi:transmission-tower"),
-    "inputFrequency":            ("Input Frequency", "Hz", {"hz": 1.0}, "mdi:sine-wave"),
-    "outputVoltage":             ("Output Voltage", "V", {"v": 1.0}, "mdi:power-plug"),
-    "outputFrequency":           ("Output Frequency", "Hz", {"hz": 1.0}, "mdi:sine-wave"),
-    "deviceTemp":                ("Inverter Temperature", "°C", {"°c": 1.0, "℃": 1.0}, "mdi:thermometer"),
-    "controllerTemp":            ("Controller Temperature", "°C", {"°c": 1.0, "℃": 1.0}, "mdi:thermometer"),
-}
-
 # Canonical keys the time-series endpoint is expected to fill.  If ANY of them
 # is missing the energy-flow fallback runs and fills only the gaps — some
 # firmware populates the battery keys but none of the power keys (#35, #37),

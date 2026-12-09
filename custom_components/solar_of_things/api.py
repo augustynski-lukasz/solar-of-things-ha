@@ -91,7 +91,6 @@ from .const import (
     API_SUMMARY_MONTHLY,
     API_SUMMARY_TOTAL,
     SUMMARY_CATEGORY,
-    ENERGY_FLOW_EXTRA_SENSORS,
     API_STATE_LATEST, API_ATTRIBUTE_GROUPS,
     API_DEVICE_LIST,
     API_STATION_LIST,
@@ -492,30 +491,6 @@ def split_pv_strings(fields: Any) -> dict[str, float]:
     return out
 
 
-def map_energy_flow_extras(fields: Any) -> dict[str, float]:
-    """Return {field: value} for ENERGY_FLOW_EXTRA_SENSORS present in *fields*.
-
-    A field is published only when its own ``unit`` tag is one of the units
-    listed for it (compared case-insensitively — #41 tags some energy fields
-    "kWH").  Untagged or unexpected units are skipped, never guessed.  Pure
-    function, no I/O.
-    """
-    if not isinstance(fields, dict):
-        return {}
-    out: dict[str, float] = {}
-    for key, (_name, _unit, factors, _icon) in ENERGY_FLOW_EXTRA_SENSORS.items():
-        raw = fields.get(key)
-        if not isinstance(raw, dict):
-            continue
-        tag = raw.get("unit")
-        factor = factors.get(tag.strip().lower()) if isinstance(tag, str) else None
-        number = _coerce_number(raw)
-        if factor is None or number is None:
-            continue
-        out[key] = number * factor
-    return out
-
-
 def sum_real_points(data: Any, prop_key: str) -> float | None:
     """Sum every real (``isRealValue`` not false) point of one summary property.
 
@@ -634,13 +609,12 @@ class SolarOfThingsAPI:
         # learned once from the energy-flow payload's own unit tag (#42).
         self._ac_output_scale: dict[str, float] = {}
         # Devices whose portal has no energy-flow rule (code 70132): skip the
-        # per-poll extras fetch for them instead of failing every 5 minutes.
+        # per-poll energy-flow fetch for them instead of failing every 5 minutes.
         self._no_energy_flow: set[str] = set()
         # Devices whose energy-flow payload carried none of the extra fields
-        # (#41) — checked once, then never re-fetched for extras.
-        self._no_extras: set[str] = set()
+        # (#41) — checked once, then never re-fetched.
         # Fields from the most recent energy-flow fetch per device, so one
-        # poll never fetches it twice (unit lookup + extras).
+        # poll never fetches it twice.
         self._flow_cache: dict[str, dict[str, Any]] = {}
 
         # Determine auth mode
@@ -1139,13 +1113,13 @@ class SolarOfThingsAPI:
                         sorted(fields),
                     )
 
-        # Extras first: they fetch (or reuse) this poll's energy-flow payload,
-        # which the per-string split below needs.
-        extras = self._fetch_extras(device_id, flow_fields)
+        # The per-string split below reads the energy-flow payload; fetch it
+        # only when the fallback did not already.
+        flow_fields = self._ensure_energy_flow(device_id, flow_fields)
 
         # Dual-MPPT strings named pv*/pv2* (HPVINV04, #51).  Uses this poll's
         # energy-flow payload (fallback above, AC-output unit lookup or the
-        # extras fetch); costs no extra call.  Voltages only fill
+        # fetch above); costs no extra call.  Voltages only fill
         # gaps.  Powers replace the time-series values because the device's
         # own generationPower has confirmed pvPower is MPPT1, not the total.
         strings = split_pv_strings(
@@ -1180,42 +1154,35 @@ class SolarOfThingsAPI:
                     if isinstance(field, dict) and field.get("value") is not None:
                         latest_values[key] = field["value"]
 
-        latest_values["extras"] = extras
         return latest_values
 
-    def _fetch_extras(
+    def _ensure_energy_flow(
         self, device_id: str, fields: dict[str, Any] | None
-    ) -> dict[str, float]:
-        """Unit-tagged extra sensors from energy-flow (#41).
+    ) -> dict[str, Any]:
+        """Make sure this poll has the energy-flow payload.
 
-        Reuses the fallback's payload when it was fetched this poll; otherwise
-        costs one energy-flow call per poll.  Failures only blank the extras.
+        The per-string split (``split_pv_strings``) reads it directly; when the
+        time-series fallback already fetched it, this costs nothing.
         """
-        if fields is None:
-            fields = self._flow_cache.get(device_id)
-        if fields is None:
-            if device_id in self._no_energy_flow or device_id in self._no_extras:
-                return {}
-            try:
-                fields = self.fetch_energy_flow(device_id)
-            except TokenExpiredError:
-                raise
-            except EnergyFlowRuleNotConfiguredError:
-                self._no_energy_flow.add(device_id)
-                return {}
-            except Exception as err:  # noqa: BLE001 - extras are optional
-                _LOGGER.debug(
-                    "SolarOfThings device %s: energy-flow extras unavailable: %s",
-                    device_id, err,
-                )
-                return {}
-        extras = map_energy_flow_extras(fields)
-        if not extras and fields:
-            self._no_extras.add(device_id)
-        _LOGGER.debug(
-            "SolarOfThings device %s: energy-flow extras %s", device_id, extras
-        )
-        return extras
+        if fields is not None:
+            return fields
+        cached = self._flow_cache.get(device_id)
+        if cached is not None:
+            return cached
+        if device_id in self._no_energy_flow:
+            return {}
+        try:
+            return self.fetch_energy_flow(device_id)
+        except TokenExpiredError:
+            raise
+        except EnergyFlowRuleNotConfiguredError:
+            self._no_energy_flow.add(device_id)
+            return {}
+        except Exception as err:  # noqa: BLE001 - the split is optional
+            _LOGGER.debug(
+                "SolarOfThings device %s: energy-flow unavailable: %s", device_id, err
+            )
+            return {}
 
     def _fetch_time_series_values(
         self,
