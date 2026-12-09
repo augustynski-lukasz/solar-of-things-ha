@@ -378,3 +378,52 @@ def test_device_definitions_forward_the_display_filter():
 
     assert "pv2Voltage" not in definitions
     assert "batteryVoltage" in definitions
+
+
+def test_setting_not_shown_in_the_app_is_not_a_control():
+    """outputModeSetting: accepted by the device, hidden by the portal."""
+    spec = classify(
+        _attr(
+            key="outputModeSetting",
+            is_config=True,
+            is_writable=True,
+            enum_values=(("0", "A"), ("1", "B")),
+            render_in=0,
+        )
+    )
+
+    assert spec is None
+
+
+def test_setting_shown_in_device_settings_becomes_a_control():
+    spec = classify(
+        _attr(
+            key="maximumChargingCurrentSetting",
+            unit="A",
+            is_config=True,
+            is_writable=True,
+            render_in=65536,
+        )
+    )
+
+    assert spec is not None
+    assert spec.platform == PLATFORM_NUMBER
+
+
+def test_missing_samples_keep_the_last_known_value():
+    from custom_components.solar_of_things.attributes import merge_sticky
+
+    previous = {"pvPower": 0.0, "batteryCapacity": 95.0, "batteryVoltage": 26.0}
+    fresh = {"batteryVoltage": 25.8}
+
+    merged = merge_sticky(previous, fresh)
+
+    assert merged["batteryVoltage"] == 25.8      # nowa probka wygrywa
+    assert merged["pvPower"] == 0.0              # brak probki -> poprzednia wartosc
+    assert merged["batteryCapacity"] == 95.0
+
+
+def test_explicit_none_does_not_erase_a_value():
+    from custom_components.solar_of_things.attributes import merge_sticky
+
+    assert merge_sticky({"busVoltage": 410.0}, {"busVoltage": None})["busVoltage"] == 410.0

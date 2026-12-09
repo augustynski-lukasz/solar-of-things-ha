@@ -37,7 +37,12 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import SolarOfThingsAPI, TokenExpiredError
-from .attributes import Catalogue, detect_voltage_family, parse_catalogue
+from .attributes import (
+    Catalogue,
+    detect_voltage_family,
+    merge_sticky,
+    parse_catalogue,
+)
 from .const import (
     DOMAIN,
     CONF_USER_ID,
@@ -84,6 +89,10 @@ def _compact_catalogue(payload: dict[str, Any]) -> dict[str, Any]:
         "unit",
         "orderNumber",
         "valueType",
+        # renderIn decides which entities exist at all (readings need the
+        # Details bit, settings the Device Settings bit).  Dropping it from the
+        # cache silently disabled both rules on every subsequent start.
+        "renderIn",
         "isStateAttribute",
         "isConfigAttribute",
         "isWritableConfigAttribute",
@@ -462,6 +471,13 @@ class SolarOfThingsDeviceCoordinator(DataUpdateCoordinator):
                 return refreshed
 
             self._last_sample = sample or self._last_sample
+
+            # Keep the previous value of any key this poll did not carry: the
+            # incremental window means a slowly updated field is simply absent
+            # from most responses.
+            previous = (self.data or {}).get("time_series") or {}
+            time_series = merge_sticky(previous, time_series)
+
             return {
                 "time_series": time_series,
                 "settings": settings,

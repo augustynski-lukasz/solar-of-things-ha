@@ -35,6 +35,8 @@ from typing import Any, Iterable
 
 from .const import (
     CATALOGUE_BATTERY_VOLTAGE_LIMITS_24V,
+    CATALOGUE_RENDER_DETAILS,
+    CATALOGUE_RENDER_SETTINGS,
     CATALOGUE_CRITICAL_STATS,
     CATALOGUE_DISABLED_GROUPS,
     CATALOGUE_DISABLED_PREFIXES,
@@ -77,6 +79,7 @@ class Attribute:
     is_config: bool
     is_writable: bool
     is_readable: bool
+    render_in: int | None = None
 
 
 @dataclass(frozen=True)
@@ -178,6 +181,7 @@ def parse_catalogue(payload: Any) -> Catalogue:
                     is_config=bool(raw.get("isConfigAttribute")),
                     is_writable=bool(raw.get("isWritableConfigAttribute")),
                     is_readable=bool(raw.get("isReadableConfigAttribute")),
+                    render_in=int(raw["renderIn"]) if raw.get("renderIn") is not None else None,
                 )
             )
     return Catalogue(protocol=protocol, attributes=tuple(attributes))
@@ -253,6 +257,13 @@ def classify(attribute: Attribute, voltage_family: int | None = None) -> EntityS
 
     # ---- settings -------------------------------------------------------
     if attribute.is_config:
+        # A setting the portal does not show in "Device Settings" is not a
+        # setting of this model: the vendor's own UI hides it (parallel-mode
+        # and dual-output switches on a unit that supports neither).
+        if attribute.render_in is not None and not (
+            attribute.render_in & CATALOGUE_RENDER_SETTINGS
+        ):
+            return None
         if not attribute.is_writable:
             # Readable but not writable: a diagnostic reading, nothing more.
             return EntitySpec(
@@ -391,3 +402,18 @@ def sensor_definitions(specs: Iterable[EntitySpec]) -> dict[str, dict[str, Any]]
             "source": spec.source,
         }
     return definitions
+
+
+def merge_sticky(previous: dict[str, Any], fresh: dict[str, Any]) -> dict[str, Any]:
+    """Keep the last known value for keys the current poll did not carry.
+
+    The poll asks only for samples newer than the last one, so a slowly
+    updated attribute (PV power, battery capacity) simply has no row in most
+    responses.  Publishing None for it would flip the entity to "unknown"
+    between samples even though nothing about it changed.
+    """
+    merged = dict(previous or {})
+    for key, value in (fresh or {}).items():
+        if value is not None:
+            merged[key] = value
+    return merged

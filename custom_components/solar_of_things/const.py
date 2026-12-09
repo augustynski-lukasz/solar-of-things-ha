@@ -605,3 +605,11 @@ LEGACY_CORE_KEYS: frozenset[str] = frozenset(
         "loadPower",
     }
 )
+
+
+#: Bits of the catalogue's ``renderIn`` mask.  An attribute without the
+#: relevant bit is not shown in that part of the app, and the integration
+#: follows the app: readings need DETAILS, settings need SETTINGS.  Attributes
+#: with renderIn 0 are shown nowhere and are skipped entirely.
+CATALOGUE_RENDER_DETAILS = 1
+CATALOGUE_RENDER_SETTINGS = 65536

@@ -1159,6 +1159,27 @@ class SolarOfThingsAPI:
                 latest_values[key] = strings[key]
 
         self._apply_derived_values(latest_values)
+
+        # Last resort for attributes the device writes only when they change
+        # (pvPower, batteryCapacity): the time series has no row for them in
+        # most windows, but the live snapshot always carries the current value.
+        if keys:
+            missing = [key for key in keys if latest_values.get(key) is None]
+            if missing:
+                try:
+                    snapshot = self.fetch_state_fields(device_id)
+                except Exception as err:  # noqa: BLE001 — a gap fill must not fail a poll
+                    _LOGGER.debug(
+                        "SolarOfThings device %s: snapshot gap fill failed: %s",
+                        device_id,
+                        err,
+                    )
+                    snapshot = {}
+                for key in missing:
+                    field = snapshot.get(key)
+                    if isinstance(field, dict) and field.get("value") is not None:
+                        latest_values[key] = field["value"]
+
         latest_values["extras"] = extras
         return latest_values
 
