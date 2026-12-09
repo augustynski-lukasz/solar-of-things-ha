@@ -92,6 +92,7 @@ from .const import (
     API_SUMMARY_TOTAL,
     SUMMARY_CATEGORY,
     API_STATE_LATEST, API_ATTRIBUTE_GROUPS,
+    API_DEVICE_DETAILS,
     API_DEVICE_LIST,
     API_STATION_LIST,
     API_SETTINGS_GET,
@@ -970,6 +971,17 @@ class SolarOfThingsAPI:
             page += 1
 
         return devices
+
+    def fetch_device_details(self, device_id: str) -> dict[str, Any]:
+        """Identity of one device, as the portal's own device card shows it.
+
+        The device list carries a name and nothing else; this call adds the
+        serial, the manufacturer, the rated power and the protocol, which is
+        what ``DeviceInfo`` should carry instead of an id we invent.
+        """
+        response = self._get(API_DEVICE_DETAILS, {"deviceId": device_id})
+        data = (response.get("data") or {}) if isinstance(response, dict) else {}
+        return data if isinstance(data, dict) else {}
 
     # ─── Time-series (per device) ──────────────────────────────────────────────
 

@@ -16,6 +16,7 @@ config entry (user/password/station/timezone)
         ├── login ────────────────► accessToken + refreshToken
         │
         ├── device export ────────► deviceId(s) under the station
+        ├── identity ─────────────► /device/details (serial, manufacturer, kW)
         │
         └── SolarOfThingsDataUpdateCoordinator (5 min)
                  │

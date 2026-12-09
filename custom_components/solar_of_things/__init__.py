@@ -275,12 +275,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             continue
         catalogue = await _async_load_catalogue(hass, api, device_id)
         catalogues[device_id] = catalogue
+        # The device list only carries a name.  The portal's device card knows
+        # the serial, the manufacturer and the rated power, so ask it once at
+        # setup and hand the registry something real instead of our own id.
+        meta = dict(dev)
+        try:
+            details = await hass.async_add_executor_job(
+                api.fetch_device_details, device_id
+            )
+        except Exception as err:  # noqa: BLE001 — identity must not block setup
+            _LOGGER.debug("Device %s: details unavailable: %s", device_id, err)
+            details = {}
+        if details:
+            meta.setdefault("name", details.get("name"))
+            meta["serial_number"] = details.get("serialNumber")
+            meta["manufacturer"] = details.get("deviceManufacturerName")
+            meta["model"] = details.get("model") or details.get("name")
+            meta["sw_version"] = details.get("softwareVersion")
+            meta["rated_power"] = details.get("ratedPower")
+            meta["protocol"] = details.get("gatherProtocolNumber")
+
         c = SolarOfThingsDeviceCoordinator(
             hass=hass,
             api=api,
             station_id=station_id,
             device=device_id,
-            device_meta=dev,
+            device_meta=meta,
             entry=entry,
             catalogue=catalogue,
         )

@@ -85,6 +85,7 @@ wrong zone shifts every reading by hours.
 | `/apis/login/refresh/access/token` | POST | refresh the access token |
 | `/apis/station/list` | POST | stations on the account |
 | `/apis/device/list` | POST | devices under a station |
+| `/apis/device/details` | GET | the portal's device card: serial, manufacturer, rated power, protocol |
 | `/apis/device/query/attribute/group` | GET | **the attribute catalogue** |
 | `/apis/deviceState/simple/state/latest/v1` | GET | live snapshot of every field |
 | `/apis/deviceState/simple/attribute/keys/history/v1` | POST | time series |
@@ -102,6 +103,18 @@ POST /apis/device/list    {"page": 1, "count": 50, "stationId": "<id>"}
 
 `stationId` is a numeric id of its own (18 digits here). It is **not** the
 inverter serial, not the dongle DTU id and not the `deviceId`.
+
+### Device identity
+
+```
+GET /apis/device/details?deviceId=<id>
+```
+
+The device list carries a name and little else. This call adds `serialNumber`
+(`2703487934-1` — the dongle serial plus `-1`), `deviceManufacturerName`
+(`Inverter Top One`), `ratedPower` (kW), `gatherProtocolNumber` and
+`gatherProtocolVersionCode`, plus `isOnline` and `lastDataAt`. `model` is null
+on this device, so the vendor's own name is the only model string available.
 
 ### The catalogue
 
@@ -274,6 +287,28 @@ the other.
 | HTTP 405 | `configs/cache/get` called with GET |
 | HTTP 401 | access token expired — refresh, then reauth if the refresh token is dead |
 | `code: 0` on a **generator** call | the frame was *built*, not validated, and nothing reached the device |
+
+## Endpoints that look promising and are not
+
+Probed on this device, recorded so nobody re-derives the same negative:
+
+| Endpoint | Result |
+|---|---|
+| `POST /apis/deviceOffset/totally` `{"deviceId"}` | `data: []` — no totals for this device. The Python SDK's `get_device_energy_totals()` is built on it and returns nothing here too. |
+| `POST /apis/deviceOverView/stateAttributeSummary/category/{daily,monthly,total,yearly}` | HTTP 400 without a `summaryCategoryKey`, and no endpoint exposes the list of valid keys. Unusable without more reverse engineering. |
+| `POST /apis/deviceOverView/generatedEnergy/daily` | works, but **PV only**: 48 half-hour buckets with `generatedEnergy`, nothing about battery or grid flows. |
+| `GET /apis/remote/device/state/report/fast/supported` | `false` — fast reporting is not available for this dongle. |
+| `GET /apis/deviceState/simple/gatherAttributes/v1?category=1&renderIn=1` | 158 flat attributes (`key`, `name`, `unit`, `valueType`) — a lighter display list, but without `isWritable`, `enumValues` or `renderIn`, so the grouped catalogue stays the better source. |
+
+**There is no server-side battery or grid energy total.** Charge, discharge,
+import and export only exist as instantaneous power, which is why the
+integration integrates them itself. Anything that promises to replace those
+integrators has to be checked against this table first.
+
+**The snapshot is not live.** Four `state/latest` calls five seconds apart
+returned the identical `data.time` and identical values: the cloud holds one
+snapshot until the dongle uploads again (~5–6 min). Polling faster than that
+costs requests and buys no freshness; `fast/supported` is `false` here anyway.
 
 ## What the API does not tell you
 

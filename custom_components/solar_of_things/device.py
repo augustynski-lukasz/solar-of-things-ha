@@ -30,15 +30,27 @@ def inverter_device_info(
     station_id: str,
     device_id: str,
     device_name: str,
-    model: str | None,
+    meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Return the DeviceInfo for one inverter, linked to its station hub."""
+    """Return the DeviceInfo for one inverter, linked to its station hub.
+
+    Identity comes from the portal's device card (``/apis/device/details``):
+    serial, manufacturer, rated power.  Anything it does not report is left out
+    rather than filled with a guess.
+    """
+    meta = meta or {}
     info: dict[str, Any] = {
         "identifiers": {(DOMAIN, device_id)},
         "name":        device_name,
-        "manufacturer": "Siseli",
-        "model":       model,
+        "manufacturer": meta.get("manufacturer") or "Siseli",
+        "model":       meta.get("model"),
     }
+    if meta.get("serial_number"):
+        info["serial_number"] = meta["serial_number"]
+    if meta.get("sw_version"):
+        info["sw_version"] = str(meta["sw_version"])
+    if meta.get("rated_power"):
+        info["hw_version"] = f"{meta['rated_power']} kW"
 
     if not _SUPPORTS_VIA_DEVICE_ID:
         info["via_device"] = (DOMAIN, station_id)

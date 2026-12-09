@@ -76,7 +76,7 @@ class _BaseNumber(CoordinatorEntity, NumberEntity):
             self._station_id,
             self._device_id,
             self._device_name,
-            (self.coordinator.data.get("device_meta") or {}).get("model") if self.coordinator.data else None,
+            (self.coordinator.data.get("device_meta") or {}) if self.coordinator.data else None,
         )
 
     @property

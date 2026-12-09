@@ -68,6 +68,7 @@ API_SETTINGS_SET   = "/apis/remote/device/config/write"       # ?deviceId=<id>
 API_STATE_LATEST = "/apis/deviceState/simple/state/latest/v1"  # ?deviceId=<id>&dataSource=1
 API_ATTRIBUTE_GROUPS = "/apis/device/query/attribute/group"  # ?deviceId=<id>
 API_DEVICE_LIST    = "/apis/device/list"
+API_DEVICE_DETAILS = "/apis/device/details"  # ?deviceId=<id>
 # Stations on the logged-in account (POST {"page", "count"}); the portal's own
 # JS calls it after login.  Found by the #42 reporter, drives the config-flow
 # station picker (#14).
