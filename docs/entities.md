@@ -45,14 +45,20 @@ Settings with a fixed list of values become `select` (three or more options) or
 `switch` (two options), carrying the vendor's labels. Typical ones: output source
 priority, charger priority, grid working range, buzzer, backlight.
 
-Four enum settings are excluded on purpose — no entity is created for them:
+Four of these controls change hardware behaviour rather than a preference. They
+exist because the portal shows them, but treat them as commissioning settings,
+not as something an automation should touch:
 
-| Key | Why |
+| Entity | What it changes |
 |---|---|
-| `ratedVoltageSetting` | rated output voltage — a wrong value destroys connected equipment |
-| `ratedFrequencySetting` | rated output frequency — same |
-| `batteryTypeSetting` | selects the charging profile; a wrong type over- or under-charges the pack |
-| `dualRemoteSwitch` | a remote control channel, not a setting |
+| `select.…_rated_voltage_setting` | rated output voltage (230 V here) |
+| `switch.…_rated_frequency_setting` | rated output frequency |
+| `select.…_battery_type_setting` | the charging profile (`USE` = user-defined here) |
+| `switch.…_dual_remote_switch` | the vendor's parallel/remote switch, which this model does not support |
+
+A wrong value in the first two can damage connected equipment, and the third
+changes how the pack is charged. They are writable because the catalogue marks
+them writable — there is no allow-list in front of enum settings.
 
 Two settings are text, because the device accepts only an `HH:MM~HH:MM` string:
 
@@ -84,10 +90,10 @@ entity list and the portal can be compared without a translation table.
 |---|---|
 | `sensor` | 139 |
 | `number` | 10 |
-| `select` | 3 |
-| `switch` | 12 |
+| `select` | 5 |
+| `switch` | 14 |
 | `text` | 2 |
-| **total** | **166** |
+| **total** | **170** |
 
 A different model will produce a different set — that is the design, not a
 regression. After a clean rebuild expect `unavailable: 0`, `unknown: 0`.

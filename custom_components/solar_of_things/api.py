@@ -98,7 +98,7 @@ from .const import (
     API_SETTINGS_SET,
     API_ENERGY_FLOW,
     ENERGY_FLOW_RULES,
-    REALTIME_PROBE_KEYS,
+    DERIVED_READINGS,
     SETTING_KEY_ALIASES,
     IOT_APP_ID,
     IOT_APP_SECRET_ENC,
@@ -540,16 +540,16 @@ def has_realtime_values(values: Any) -> bool:
     if not isinstance(values, dict):
         return False
     return any(
-        _coerce_number(values.get(key)) is not None for key in REALTIME_PROBE_KEYS
+        _coerce_number(values.get(key)) is not None for key in DERIVED_READINGS
     )
 
 
 def missing_realtime_keys(values: Any) -> list[str]:
     """Return the canonical realtime keys that carry no usable number."""
     if not isinstance(values, dict):
-        return list(REALTIME_PROBE_KEYS)
+        return list(DERIVED_READINGS)
     return [
-        key for key in REALTIME_PROBE_KEYS if _coerce_number(values.get(key)) is None
+        key for key in DERIVED_READINGS if _coerce_number(values.get(key)) is None
     ]
 
 

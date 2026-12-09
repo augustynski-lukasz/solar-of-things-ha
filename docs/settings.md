@@ -122,9 +122,6 @@ does not throttle you; the automation is the place for the budget:
 
 | What | Why |
 |---|---|
-| Rated output voltage / frequency | in `CATALOGUE_FORBIDDEN_KEYS`: no entity at all |
-| `batteryTypeSetting` | same — it selects the charging profile |
-| `dualRemoteSwitch` | same — a remote control channel |
 | `clearFaultInformation`, `clearPowerGeneration`, `controlParametersToDefaultValue` | one-shot destructive commands |
 | `remoteOnOffSetting`, `remoteActivationOfTheSecondOutput` | one-shot remote triggers with no state to report |
 | Any numeric setting without a validated range | see the rule above |

@@ -80,8 +80,8 @@ imports, so the whole rule set is unit-tested against a captured payload.
 ## Entities
 
 Platforms are created from the catalogue: `sensor`, `number`, `select`,
-`switch`, `text`. A typical HPVINV08 installation ends up with **166 entities**
-— 139 sensors, 10 numbers, 3 selects, 12 switches and 2 texts — with none
+`switch`, `text`. A typical HPVINV08 installation ends up with **170 entities**
+— 139 sensors, 10 numbers, 5 selects, 14 switches and 2 texts — with none
 `unknown` and none `unavailable`.
 
 Entity names follow the vendor's `nameDisplay`, so the entity list can be

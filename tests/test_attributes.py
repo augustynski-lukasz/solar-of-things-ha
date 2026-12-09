@@ -34,7 +34,6 @@ from custom_components.solar_of_things.attributes import (
     station_specs,
 )
 from custom_components.solar_of_things.const import (
-    CATALOGUE_CRITICAL_STATS,
     CATALOGUE_LIMITS,
 )
 
@@ -216,25 +215,6 @@ def test_entities_use_the_vendor_label():
 
     assert spec is not None
     assert spec.name == "AC input voltage"
-
-
-def test_build_specs_adds_critical_setting_mirrors():
-    catalogue = parse_catalogue(
-        {
-            "data": {
-                "attributesGroups": [
-                    _group("Battery Status", {"key": "batteryVoltage", "unit": "V", "isStateAttribute": True})
-                ]
-            }
-        }
-    )
-
-    specs = build_specs(catalogue)
-
-    for key in CATALOGUE_CRITICAL_STATS:
-        assert key in specs
-        assert specs[key].source == "settings"
-        assert specs[key].enabled_default is False
 
 
 def test_derived_and_station_specs_are_split():
@@ -456,3 +436,19 @@ def test_dangerous_settings_never_become_controls():
         assert spec.platform == PLATFORM_SENSOR, key
         assert spec.read_only is True, key
         assert spec.enabled_default is False, key
+
+
+def test_disabled_matchers_cover_groups_and_prefixes():
+    """One structure decides both: the BMS group and the tqf counters."""
+    from custom_components.solar_of_things.const import CATALOGUE_DISABLED_MATCHERS
+
+    assert {kind for kind, _ in CATALOGUE_DISABLED_MATCHERS} == {"group", "prefix"}
+
+    bms = classify(_attr(key="bmsChargeVoltageLimit", group="BMS Status", is_state=True))
+    assert bms is not None and bms.enabled_default is False
+
+    tqf = classify(_attr(key="tqfDailyElectricityGeneration", unit="kWh", is_state=True))
+    assert tqf is not None and tqf.enabled_default is False
+
+    plain = classify(_attr(key="batteryVoltage", unit="V", is_state=True))
+    assert plain is not None and plain.enabled_default is True

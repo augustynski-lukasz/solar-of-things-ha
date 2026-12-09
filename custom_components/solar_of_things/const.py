@@ -240,20 +240,6 @@ ENERGY_FLOW_UNVERIFIED: tuple[str, ...] = (
                            # field has no confirmed use yet.
 )
 
-# Canonical keys the time-series endpoint is expected to fill.  If ANY of them
-# is missing the energy-flow fallback runs and fills only the gaps — some
-# firmware populates the battery keys but none of the power keys (#35, #37),
-# and the old "all missing" test skipped the fallback for exactly those.
-REALTIME_PROBE_KEYS: tuple[str, ...] = (
-    "pvInputPower",
-    "acOutputActivePower",
-    "batteryVoltage",
-    "batterySOC",
-    "batteryChargingCurrent",
-    "batteryDischargeCurrent",
-    "feedInPower",
-)
-
 #: Readings the integration computes itself, because the portal calculates them
 #: rather than measuring them.  Each entry: key -> (name, unit, device_class, icon).
 #: These are always created: without them the device's own inputs have no
@@ -361,32 +347,18 @@ CATALOGUE_SKIP_KEYS: frozenset[str] = frozenset(
     }
 )
 
-#: Groups whose entities are created disabled: the portal shows them only when
-#: a BMS is actually wired, and 39 permanently-empty entities are noise.
-CATALOGUE_DISABLED_GROUPS: frozenset[str] = frozenset({"BMS Status"})
-
-#: Keys created disabled by default (per-cell voltages and friends).
-CATALOGUE_DISABLED_PREFIXES: tuple[str, ...] = ("tqf",)
-
-#: Settings that must never become controls, whatever the catalogue claims.
-#: Each one can destroy hardware or leave the unit in a state the vendor app
-#: cannot undo: the rated output voltage and frequency (V230 / F50), the battery
-#: type (it selects the charging profile), and the remote switch channels.
-#: They stay visible as disabled read-only sensors so the value is auditable.
-CATALOGUE_FORBIDDEN_KEYS: frozenset[str] = frozenset(
-    {
-        "ratedVoltageSetting",
-        "ratedFrequencySetting",
-        "batteryTypeSetting",
-        # The vendor labels parallelModeSetting "Dual Remote Switch"; parallel
-        # operation is not supported by this model, so a switch for it is a
-        # control that can only do harm.
-        "parallelModeSetting",
-        "dualRemoteSwitch",
-    }
+#: What is created disabled by default, as (kind, value) matchers.  Two kinds:
+#: ``group`` matches the catalogue group name, ``prefix`` the attribute key.
+#: Disabled means "in the registry, not in the UI": the BMS group only exists
+#: when a BMS is wired, and the tqf counters belong to another device family.
+CATALOGUE_DISABLED_MATCHERS: tuple[tuple[str, str], ...] = (
+    ("group", "BMS Status"),
+    ("prefix", "tqf"),
 )
 
-#: Settings the device accepts as a single "HH:MM~HH:MM" string.
+#: Settings the device accepts as a single "HH:MM~HH:MM" string.  The API
+#: carries no marker for them — no unit, no value type, no enum — so this list
+#: is the only way to know they are text; everything else about them is generic.
 CATALOGUE_WINDOW_KEYS: frozenset[str] = frozenset(
     {"acChargingTime", "batteryEnergyGridFeedingTime"}
 )
@@ -427,13 +399,6 @@ CATALOGUE_BATTERY_VOLTAGE_LIMITS_24V: dict[str, tuple[float, float, float]] = {
     "restartVoltageAfterLowPower": (20.0, 28.0, 0.1),
     "returnToBatteryModeVoltage": (22.0, 30.0, 0.1),
     "returnToMainsModeVoltage": (18.0, 26.0, 0.1),
-}
-
-CATALOGUE_CRITICAL_STATS: dict[str, tuple[str, str]] = {
-    "maximumChargingCurrentSetting": ("Maximum Charging Current Setting", "A"),
-    "maximumMainsChargingCurrentSetting": ("Maximum Mains Charging Current Setting", "A"),
-    "dischargeCurrentLimit": ("Discharge Current Limit", "A"),
-    "batteryFloatChargingVoltageSetting": ("Battery Float Charging Voltage Setting", "V"),
 }
 
 

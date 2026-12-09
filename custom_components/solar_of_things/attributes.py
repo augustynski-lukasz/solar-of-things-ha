@@ -37,10 +37,7 @@ from .const import (
     CATALOGUE_BATTERY_VOLTAGE_LIMITS_24V,
     CATALOGUE_RENDER_DETAILS,
     CATALOGUE_RENDER_SETTINGS,
-    CATALOGUE_CRITICAL_STATS,
-    CATALOGUE_DISABLED_GROUPS,
-    CATALOGUE_DISABLED_PREFIXES,
-    CATALOGUE_FORBIDDEN_KEYS,
+    CATALOGUE_DISABLED_MATCHERS,
     CATALOGUE_LIMITS,
     CATALOGUE_SKIP_KEYS,
     CATALOGUE_WINDOW_KEYS,
@@ -185,9 +182,12 @@ def parse_catalogue(payload: Any) -> Catalogue:
 
 
 def _is_disabled_by_default(attribute: Attribute) -> bool:
-    if attribute.group in CATALOGUE_DISABLED_GROUPS:
-        return True
-    return any(attribute.key.startswith(prefix) for prefix in CATALOGUE_DISABLED_PREFIXES)
+    for kind, value in CATALOGUE_DISABLED_MATCHERS:
+        if kind == "group" and attribute.group == value:
+            return True
+        if kind == "prefix" and attribute.key.startswith(value):
+            return True
+    return False
 
 
 def detect_voltage_family(settings: Any) -> int | None:
@@ -268,20 +268,6 @@ def classify(attribute: Attribute, voltage_family: int | None = None) -> EntityS
             return None
         if not attribute.is_writable:
             # Readable but not writable: a diagnostic reading, nothing more.
-            return EntitySpec(
-                key=attribute.key,
-                platform=PLATFORM_SENSOR,
-                name=name,
-                unit=unit,
-                device_class=device_class,
-                enabled_default=False,
-                read_only=True,
-                source="settings",
-            )
-        if attribute.key in CATALOGUE_FORBIDDEN_KEYS:
-            # Rated voltage/frequency, battery type, remote switch: readable,
-            # disabled, and never a control.  A wrong value here is not a
-            # setting a user can undo from Home Assistant.
             return EntitySpec(
                 key=attribute.key,
                 platform=PLATFORM_SENSOR,
@@ -405,22 +391,6 @@ def build_specs(
         spec = classify(attribute, voltage_family)
         if spec is not None and spec.key not in specs:
             specs[spec.key] = spec
-    # Settings that deserve a statistics-grade sensor of their own.  They are
-    # fed from the settings cache, not from the time series, and stay disabled
-    # by default so they do not clutter the device page.
-    for key, (name, unit) in CATALOGUE_CRITICAL_STATS.items():
-        if key in specs:
-            continue
-        specs[key] = EntitySpec(
-            key=key,
-            platform=PLATFORM_SENSOR,
-            name=name,
-            unit=unit,
-            device_class=UNIT_DEVICE_CLASS.get(unit.lower(), (None, None))[1],
-            enabled_default=False,
-            read_only=True,
-            source="settings",
-        )
     return specs
 
 
