@@ -17,7 +17,8 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.solar_of_things import device as device_helpers
-from custom_components.solar_of_things.const import DOMAIN, SENSOR_DEFINITIONS
+from custom_components.solar_of_things.attributes import derived_specs
+from custom_components.solar_of_things.const import DOMAIN
 from custom_components.solar_of_things.sensor import SolarOfThingsDeviceSensor
 
 pytestmark = pytest.mark.skipif(
@@ -43,8 +44,11 @@ async def test_inverter_links_to_hub_via_device_id(hass, caplog) -> None:
     )
     coordinator.data = {"device_meta": {"model": "X"}, "time_series": {}}
     sensor = SolarOfThingsDeviceSensor(
-        coordinator, "ST1", "DEV1", "Inverter", "pvInputPower",
-        SENSOR_DEFINITIONS["pvInputPower"],
+        coordinator=coordinator,
+        station_id="ST1",
+        device_id="DEV1",
+        device_name="Inverter",
+        spec=derived_specs()["pvInputPower"],
     )
     platform = EntityPlatform(
         hass=hass, logger=logging.getLogger(__name__), domain="sensor",

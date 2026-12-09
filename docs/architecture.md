@@ -36,13 +36,15 @@ config entry (user/password/station/timezone)
    A key the device never sends (this model has one MPPT, so `pv2Voltage`,
    `pv2Current`, `pv2Power`, `pv2Temperature`, `dcRectificationTemperature` and
    the `tqf*` counters) would otherwise sit `unknown` forever.
-3. **Derived specs** (`attributes.derived_specs()`) — the readings the portal
-   calculates rather than measures (`pvInputPower`, `acOutputActivePower`,
-   `batteryPower`, `batterySOC`, `gridPower`, `loadPower`, and the per-string
-   `pv1/pv2` variants). They never appear in the vendor's live state payload,
-   so they cannot come from the catalogue; the catalogue still wins wherever it
-   names the same reading. `station_specs()` covers the station-level summaries
-   the same way.
+3. **Derived specs** (`attributes.derived_specs()`) — the six readings the
+   portal calculates rather than measures (`pvInputPower`,
+   `acOutputActivePower`, `batteryPower`, `batterySOC`, `gridPower`,
+   `loadPower`), plus an optional set (per-string PV, feed-in) created only when
+   the probe says the unit reports the fields they are built from. They cannot
+   come from the catalogue — no such attribute exists — so they are described by
+   `DERIVED_READINGS` / `OPTIONAL_READINGS` in `const.py`.
+   `station_specs()` covers the station summaries the same way, from
+   `STATION_READINGS`.
 
 ## Discovery rules (`attributes.py`)
 

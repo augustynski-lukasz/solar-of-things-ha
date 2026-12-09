@@ -44,8 +44,9 @@ from .const import (
     CATALOGUE_LIMITS,
     CATALOGUE_SKIP_KEYS,
     CATALOGUE_WINDOW_KEYS,
-    SENSOR_DEFINITIONS,
-    STATION_SENSOR_PREFIXES,
+    DERIVED_READINGS,
+    OPTIONAL_READINGS,
+    STATION_READINGS,
     UNIT_DEVICE_CLASS,
 )
 
@@ -54,19 +55,6 @@ PLATFORM_NUMBER = "number"
 PLATFORM_SELECT = "select"
 PLATFORM_SWITCH = "switch"
 PLATFORM_TEXT = "text"
-
-#: Keys the integration already publishes under its own name.  Reusing those
-#: names keeps the entity ids stable across the migration — an entity id is
-#: derived from the name on first creation only, but a *changed* name still
-#: renames the entity in the UI and looks like churn to the user.
-#: Kept for the legacy-only keys (the six the integration derives itself);
-#: catalogue attributes take their name from the portal.
-LEGACY_NAMES: dict[str, str] = {
-    key: definition["name"]
-    for key, definition in SENSOR_DEFINITIONS.items()
-    if isinstance(definition, dict) and definition.get("name")
-}
-
 
 @dataclass(frozen=True)
 class Attribute:
@@ -436,56 +424,48 @@ def build_specs(
     return specs
 
 
-def derived_specs() -> dict[str, EntitySpec]:
-    """Readings the integration computes itself.
-
-    ``pvInputPower``, ``batterySOC`` and friends never appear in the vendor's
-    live payload — the portal calculates them, and so do we.  They live in
-    ``SENSOR_DEFINITIONS`` only because there is nowhere else to describe them;
-    the catalogue still wins wherever both name the same reading.
-    """
-    specs: dict[str, EntitySpec] = {}
-    for key, definition in SENSOR_DEFINITIONS.items():
-        if key.startswith(STATION_SENSOR_PREFIXES):
-            continue
-        unit = definition.get("unit")
-        device_class = definition.get("device_class")
-        if device_class is None and unit:
-            device_class = UNIT_DEVICE_CLASS.get(unit.lower(), (None, None))[1]
-        if device_class is None and unit == "%" and "battery" in key.lower():
-            device_class = "battery"
-        specs[key] = EntitySpec(
+def _readings_specs(
+    table: dict[str, tuple[str, str, str, str]], source: str
+) -> dict[str, EntitySpec]:
+    """Turn a (name, unit, device_class, icon) table into specs."""
+    return {
+        key: EntitySpec(
             key=key,
             platform=PLATFORM_SENSOR,
-            name=definition.get("name") or key,
-            unit=unit,
-            device_class=device_class,
-            icon=definition.get("icon"),
+            name=name,
+            unit=unit or None,
+            device_class=device_class or None,
+            icon=icon or None,
             enabled_default=True,
             read_only=True,
-            source="derived",
+            source=source,
+        )
+        for key, (name, unit, device_class, icon) in table.items()
+    }
+
+
+def derived_specs(supported_keys: set[str] | None = None) -> dict[str, EntitySpec]:
+    """Readings the integration computes itself.
+
+    The core six are always created — without them the device's own inputs have
+    no counterpart in Home Assistant.  The optional ones (per-string PV, feed-in)
+    describe hardware that reports more than one string, so the capability probe
+    decides whether they exist.
+    """
+    specs = _readings_specs(DERIVED_READINGS, "derived")
+    optional = _readings_specs(OPTIONAL_READINGS, "derived")
+    if supported_keys is None:
+        specs.update(optional)
+    else:
+        specs.update(
+            {key: spec for key, spec in optional.items() if key in supported_keys}
         )
     return specs
 
 
 def station_specs() -> dict[str, EntitySpec]:
     """Station-level summary readings (daily, monthly, yearly, lifetime)."""
-    specs: dict[str, EntitySpec] = {}
-    for key, definition in SENSOR_DEFINITIONS.items():
-        if not key.startswith(STATION_SENSOR_PREFIXES):
-            continue
-        specs[key] = EntitySpec(
-            key=key,
-            platform=PLATFORM_SENSOR,
-            name=definition.get("name") or key,
-            unit=definition.get("unit"),
-            device_class=definition.get("device_class"),
-            icon=definition.get("icon"),
-            enabled_default=True,
-            read_only=True,
-            source="station",
-        )
-    return specs
+    return _readings_specs(STATION_READINGS, "station")
 
 
 def merge_sticky(previous: dict[str, Any], fresh: dict[str, Any]) -> dict[str, Any]:

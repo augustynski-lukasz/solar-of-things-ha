@@ -28,7 +28,7 @@ from .attributes import (
     derived_specs,
     station_specs,
 )
-from .const import DOMAIN, LEGACY_CORE_KEYS
+from .const import DOMAIN
 from .device import inverter_device_info
 
 _LOGGER = logging.getLogger(__name__)
@@ -51,15 +51,9 @@ def _device_specs(
     supported_keys: set[str] | None = None,
 ) -> dict[str, EntitySpec]:
     """Sensor specs for one device: catalogue first, derived readings as fill."""
-    specs = derived_specs()
-    if supported_keys is not None:
-        # The probe decides which derived readings this unit produces; the six
-        # canonical ones are ours to compute and always stay.
-        specs = {
-            key: spec
-            for key, spec in specs.items()
-            if key in LEGACY_CORE_KEYS or key in supported_keys
-        }
+    # The six canonical readings are ours to compute and always exist; the
+    # optional ones (per-string PV, feed-in) follow the capability probe.
+    specs = derived_specs(supported_keys)
     if catalogue is None:
         return specs
 

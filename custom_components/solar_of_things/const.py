@@ -97,7 +97,7 @@ TOKEN_REFRESH_LEAD_SECONDS = 300  # 5 minutes
 #   "first" – use the first source field that is present
 #   "sum"   – add every source field that is present (multi-string PV inputs)
 # `scale` converts the source value into the unit declared in
-# SENSOR_DEFINITIONS.
+# DERIVED_READINGS and OPTIONAL_READINGS.
 #
 # ONLY mappings whose unit AND (where relevant) sign are confirmed by an
 # observed value are enabled here — no rule in this table can be 1000x wrong
@@ -158,7 +158,7 @@ TOKEN_REFRESH_LEAD_SECONDS = 300  # 5 minutes
 # source), "clamp_pos" (sum, then max(0, total) — the positive half of
 # a signed field), "clamp_neg" (sum, then max(0, -total) — the negative
 # half, flipped). `scale` converts the source value into the unit declared in
-# SENSOR_DEFINITIONS; None = "map only when a W/kW unit tag is present".
+# DERIVED_READINGS; None = "map only when a W/kW unit tag is present".
 ENERGY_FLOW_RULES: dict[str, list[tuple[str, tuple[str, ...], float | None]]] = {
     "pvInputPower": [
         ("sum", ("pv1Power", "pv2Power", "pv3Power", "pv4Power"), 1.0),
@@ -254,145 +254,42 @@ REALTIME_PROBE_KEYS: tuple[str, ...] = (
     "feedInPower",
 )
 
-SENSOR_DEFINITIONS = {
-    "pvInputPower": {
-        "name": "PV Input Power",
-        "unit": "W",
-        "device_class": "power",
-        "icon": "mdi:solar-power",
-    },
-    "acOutputActivePower": {
-        "name": "AC Output Power",
-        "unit": "W",
-        "device_class": "power",
-        "icon": "mdi:power-plug",
-    },
-    "batteryDischargeCurrent": {
-        "name": "Battery Discharge Current",
-        "unit": "A",
-        "device_class": "current",
-        "icon": "mdi:battery-arrow-down",
-    },
-    "batteryChargingCurrent": {
-        "name": "Battery Charging Current",
-        "unit": "A",
-        "device_class": "current",
-        "icon": "mdi:battery-arrow-up",
-    },
-    "batteryVoltage": {
-        "name": "Battery Voltage",
-        "unit": "V",
-        "device_class": "voltage",
-        "icon": "mdi:battery",
-    },
-    "batteryPower": {
-        "name": "Battery Power",
-        "unit": "W",
-        "device_class": "power",
-        "icon": "mdi:battery-charging",
-    },
-    "batterySOC": {
-        "name": "Battery State of Charge",
-        "unit": "%",
-        "device_class": "battery",
-        "icon": "mdi:battery",
-    },
-    "feedInPower": {
-        "name": "Grid Feed-in Power",
-        "unit": "W",
-        "device_class": "power",
-        "icon": "mdi:transmission-tower-export",
-    },
-    "gridPower": {
-        "name": "Grid Import Power",
-        "unit": "W",
-        "device_class": "power",
-        "icon": "mdi:transmission-tower-import",
-    },
-    "loadPower": {
-        "name": "Load Power",
-        "unit": "W",
-        "device_class": "power",
-        "icon": "mdi:home-lightning-bolt",
-    },
-    "pv1InputPower": {
-        "name": "PV1 Input Power",
-        "unit": "W",
-        "device_class": "power",
-        "icon": "mdi:solar-panel",
-    },
-    "pv2InputPower": {
-        "name": "PV2 Input Power",
-        "unit": "W",
-        "device_class": "power",
-        "icon": "mdi:solar-panel",
-    },
-    "pvInputVoltage": {
-        "name": "PV1 Input Voltage",
-        "unit": "V",
-        "device_class": "voltage",
-        "icon": "mdi:solar-panel",
-    },
-    "pv2InputVoltage": {
-        "name": "PV2 Input Voltage",
-        "unit": "V",
-        "device_class": "voltage",
-        "icon": "mdi:solar-panel",
-    },
-    "acInputVoltage": {
-        "name": "Grid Voltage",
-        "unit": "V",
-        "device_class": "voltage",
-        "icon": "mdi:transmission-tower",
-    },
-    # Monthly summary sensors
-    "monthly_pv_generated": {
-        "name": "Monthly PV Generated",
-        "unit": "kWh",
-        "device_class": "energy",
-        "icon": "mdi:solar-power",
-    },
-    "monthly_grid_import": {
-        "name": "Monthly Grid Import",
-        "unit": "kWh",
-        "device_class": "energy",
-        "icon": "mdi:transmission-tower-import",
-    },
-    "monthly_total_consumption": {
-        "name": "Monthly Total Consumption",
-        "unit": "kWh",
-        "device_class": "energy",
-        "icon": "mdi:home-lightning-bolt",
-    },
-    "monthly_solar_percentage": {
-        "name": "Monthly Solar Coverage",
-        "unit": "%",
-        "icon": "mdi:percent",
-    },
-    # Station PV energy for today / this year / lifetime (#45).  Same portal
-    # summary family as the monthly sensors, per station.
-    "daily_pv_generated": {
-        "name": "Daily PV Generated",
-        "unit": "kWh",
-        "device_class": "energy",
-        "icon": "mdi:solar-power",
-    },
-    "yearly_pv_generated": {
-        "name": "Yearly PV Generated",
-        "unit": "kWh",
-        "device_class": "energy",
-        "icon": "mdi:solar-power",
-    },
-    "lifetime_pv_generated": {
-        "name": "Lifetime PV Generated",
-        "unit": "kWh",
-        "device_class": "energy",
-        "icon": "mdi:solar-power",
-    },
+#: Readings the integration computes itself, because the portal calculates them
+#: rather than measuring them.  Each entry: key -> (name, unit, device_class, icon).
+#: These are always created: without them the device's own inputs have no
+#: counterpart in Home Assistant.
+DERIVED_READINGS: dict[str, tuple[str, str, str, str]] = {
+    "pvInputPower":        ("PV Input Power", "W", "power", "mdi:solar-power"),
+    "acOutputActivePower": ("AC Output Power", "W", "power", "mdi:power-plug"),
+    "batteryPower":        ("Battery Power", "W", "power", "mdi:battery-charging"),
+    "batterySOC":          ("Battery State of Charge", "%", "battery", "mdi:battery"),
+    "gridPower":           ("Grid Import Power", "W", "power", "mdi:transmission-tower-import"),
+    "loadPower":           ("Load Power", "W", "power", "mdi:home-lightning-bolt"),
 }
 
-# Prefixes marking station-level (not per-device) entries in SENSOR_DEFINITIONS.
-STATION_SENSOR_PREFIXES: tuple[str, ...] = ("monthly_", "daily_", "yearly_", "lifetime_")
+#: Derived readings that only exist on some hardware: the per-string split needs
+#: a second MPPT, and the feed-in estimate needs a meter that reports export.
+#: Created only when the capability probe says the device produces them.
+OPTIONAL_READINGS: dict[str, tuple[str, str, str, str]] = {
+    "feedInPower":     ("Grid Feed-in Power", "W", "power", "mdi:transmission-tower-export"),
+    "pvInputVoltage":  ("PV1 Input Voltage", "V", "voltage", "mdi:solar-panel"),
+    "pv2InputVoltage": ("PV2 Input Voltage", "V", "voltage", "mdi:solar-panel"),
+    "pv1InputPower":   ("PV1 Input Power", "W", "power", "mdi:solar-panel"),
+    "pv2InputPower":   ("PV2 Input Power", "W", "power", "mdi:solar-panel"),
+}
+
+#: Station-level summaries, read from the station summary endpoint rather than
+#: from any device.  Same shape as DERIVED_READINGS.
+STATION_READINGS: dict[str, tuple[str, str, str, str]] = {
+    "monthly_pv_generated":     ("Monthly PV Generated", "kWh", "energy", "mdi:solar-power"),
+    "monthly_grid_import":      ("Monthly Grid Import", "kWh", "energy", "mdi:transmission-tower-import"),
+    "monthly_total_consumption":("Monthly Total Consumption", "kWh", "energy", "mdi:home-lightning-bolt"),
+    "monthly_solar_percentage": ("Monthly Solar Coverage", "%", "", "mdi:percent"),
+    "daily_pv_generated":       ("Daily PV Generated", "kWh", "energy", "mdi:solar-power"),
+    "yearly_pv_generated":      ("Yearly PV Generated", "kWh", "energy", "mdi:solar-power"),
+    "lifetime_pv_generated":    ("Lifetime PV Generated", "kWh", "energy", "mdi:solar-power"),
+}
+
 
 # ─── Device-setting key aliases (write path) ───────────────────────────────────
 # Several inverter firmwares expose the same logical control under a different
@@ -538,21 +435,6 @@ CATALOGUE_CRITICAL_STATS: dict[str, tuple[str, str]] = {
     "dischargeCurrentLimit": ("Discharge Current Limit", "A"),
     "batteryFloatChargingVoltageSetting": ("Battery Float Charging Voltage Setting", "V"),
 }
-
-
-#: Canonical keys the integration derives itself from the time series.  They
-#: never appear in ``state/latest`` (which uses the portal's own vocabulary)
-#: yet they are real readings, so the capability probe must not drop them.
-LEGACY_CORE_KEYS: frozenset[str] = frozenset(
-    {
-        "pvInputPower",
-        "acOutputActivePower",
-        "batteryPower",
-        "batterySOC",
-        "gridPower",
-        "loadPower",
-    }
-)
 
 
 #: Bits of the catalogue's ``renderIn`` mask.  An attribute without the
