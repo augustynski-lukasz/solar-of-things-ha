@@ -40,6 +40,7 @@ from .const import (
     CATALOGUE_CRITICAL_STATS,
     CATALOGUE_DISABLED_GROUPS,
     CATALOGUE_DISABLED_PREFIXES,
+    CATALOGUE_FORBIDDEN_KEYS,
     CATALOGUE_LIMITS,
     CATALOGUE_SKIP_KEYS,
     CATALOGUE_WINDOW_KEYS,
@@ -278,6 +279,20 @@ def classify(attribute: Attribute, voltage_family: int | None = None) -> EntityS
             return None
         if not attribute.is_writable:
             # Readable but not writable: a diagnostic reading, nothing more.
+            return EntitySpec(
+                key=attribute.key,
+                platform=PLATFORM_SENSOR,
+                name=name,
+                unit=unit,
+                device_class=device_class,
+                enabled_default=False,
+                read_only=True,
+                source="settings",
+            )
+        if attribute.key in CATALOGUE_FORBIDDEN_KEYS:
+            # Rated voltage/frequency, battery type, remote switch: readable,
+            # disabled, and never a control.  A wrong value here is not a
+            # setting a user can undo from Home Assistant.
             return EntitySpec(
                 key=attribute.key,
                 platform=PLATFORM_SENSOR,

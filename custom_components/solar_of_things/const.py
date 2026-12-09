@@ -540,6 +540,24 @@ CATALOGUE_DISABLED_GROUPS: frozenset[str] = frozenset({"BMS Status"})
 #: Keys created disabled by default (per-cell voltages and friends).
 CATALOGUE_DISABLED_PREFIXES: tuple[str, ...] = ("tqf",)
 
+#: Settings that must never become controls, whatever the catalogue claims.
+#: Each one can destroy hardware or leave the unit in a state the vendor app
+#: cannot undo: the rated output voltage and frequency (V230 / F50), the battery
+#: type (it selects the charging profile), and the remote switch channels.
+#: They stay visible as disabled read-only sensors so the value is auditable.
+CATALOGUE_FORBIDDEN_KEYS: frozenset[str] = frozenset(
+    {
+        "ratedVoltageSetting",
+        "ratedFrequencySetting",
+        "batteryTypeSetting",
+        # The vendor labels parallelModeSetting "Dual Remote Switch"; parallel
+        # operation is not supported by this model, so a switch for it is a
+        # control that can only do harm.
+        "parallelModeSetting",
+        "dualRemoteSwitch",
+    }
+)
+
 #: Settings the device accepts as a single "HH:MM~HH:MM" string.
 CATALOGUE_WINDOW_KEYS: frozenset[str] = frozenset(
     {"acChargingTime", "batteryEnergyGridFeedingTime"}

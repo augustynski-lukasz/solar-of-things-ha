@@ -445,3 +445,22 @@ def test_unitless_enum_state_attribute_carries_its_labels():
     assert spec.device_class == "enum"
     assert spec.options == ("Normal", "Alarm")
     assert dict(spec.choices) == {"0": "Normal", "1": "Alarm"}
+
+
+def test_dangerous_settings_never_become_controls():
+    """Rated voltage is a select-shaped enum; it must still be read-only."""
+    for key in ("ratedVoltageSetting", "ratedFrequencySetting", "batteryTypeSetting"):
+        spec = classify(
+            _attr(
+                key=key,
+                is_config=True,
+                is_writable=True,
+                enum_values=(("0", "A"), ("1", "B"), ("2", "C")),
+                render_in=65536,
+            )
+        )
+
+        assert spec is not None, key
+        assert spec.platform == PLATFORM_SENSOR, key
+        assert spec.read_only is True, key
+        assert spec.enabled_default is False, key
