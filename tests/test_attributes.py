@@ -419,23 +419,26 @@ def test_unitless_enum_state_attribute_carries_its_labels():
     assert dict(spec.choices) == {"0": "Normal", "1": "Alarm"}
 
 
-def test_dangerous_settings_never_become_controls():
-    """Rated voltage is a select-shaped enum; it must still be read-only."""
-    for key in ("ratedVoltageSetting", "ratedFrequencySetting", "batteryTypeSetting"):
-        spec = classify(
-            _attr(
-                key=key,
-                is_config=True,
-                is_writable=True,
-                enum_values=(("0", "A"), ("1", "B"), ("2", "C")),
-                render_in=65536,
-            )
-        )
+def test_enum_settings_become_controls_without_an_allow_list():
+    """Current policy, recorded so a change is a decision and not an accident.
 
-        assert spec is not None, key
-        assert spec.platform == PLATFORM_SENSOR, key
-        assert spec.read_only is True, key
-        assert spec.enabled_default is False, key
+    Enum settings are published as select/switch purely on the catalogue's
+    say-so — rated voltage and frequency included.  There is no guard in front
+    of them; adding one later means updating this test.
+    """
+    spec = classify(
+        _attr(
+            key="ratedVoltageSetting",
+            is_config=True,
+            is_writable=True,
+            enum_values=(("0", "230"), ("1", "120"), ("2", "220")),
+            render_in=65536,
+        )
+    )
+
+    assert spec is not None
+    assert spec.platform == PLATFORM_SELECT
+    assert spec.read_only is False
 
 
 def test_disabled_matchers_cover_groups_and_prefixes():

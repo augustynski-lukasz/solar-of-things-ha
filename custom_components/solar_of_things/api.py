@@ -65,6 +65,7 @@ import hmac as _hmac
 import logging
 import os
 import threading
+import time
 from datetime import datetime, timezone, timedelta
 from typing import Any, Callable
 
@@ -125,6 +126,59 @@ class TokenExpiredError(Exception):
 
 class AuthenticationError(Exception):
     """Raised when login credentials are rejected by the server."""
+
+
+class ApiError(RuntimeError):
+    """The API answered ``code != 0``: a real refusal, not a transport fault."""
+
+    def __init__(self, code: Any, message: str) -> None:
+        self.code = code
+        self.message = message
+        super().__init__(f"Siseli API error {code}: {message}")
+
+
+class NetworkError(RuntimeError):
+    """Transport failure: connection, timeout, or an unexpected HTTP status."""
+
+    def __init__(self, message: str, http_status: int | None = None) -> None:
+        self.http_status = http_status
+        super().__init__(message)
+
+
+class RateLimitError(NetworkError):
+    """HTTP 429. ``retry_after`` is what the server asked us to wait, if given."""
+
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        self.retry_after = retry_after
+        super().__init__(message, http_status=429)
+
+
+class InvalidResponseError(RuntimeError):
+    """The body was not JSON, or not the ``{code, message, data}`` shape."""
+
+
+#: Statuses worth a second attempt.  429 carries its own delay.
+_RETRYABLE_STATUSES = frozenset({429, 502, 503, 504})
+_MAX_RETRIES = 2
+_RETRY_BACKOFF = 0.5
+
+#: Paths that must never be re-sent after an ambiguous failure: the write has
+#: no idempotency key, so a retry could apply the same setting twice.
+_NON_RETRYABLE_PATHS = ("/apis/remote/device/config/write",)
+
+
+def _mask_account(account: str | None) -> str:
+    """Enough of the login to recognise it in a log, not enough to leak it."""
+    if not account:
+        return "?"
+    return account[0] + "***" if len(account) > 1 else "***"
+
+
+def _retry_after(response: requests.Response) -> float | None:
+    try:
+        return max(0.0, float(response.headers.get("Retry-After", "")))
+    except (TypeError, ValueError):
+        return None
 
 
 class EnergyFlowRuleNotConfiguredError(RuntimeError):
@@ -670,7 +724,7 @@ class SolarOfThingsAPI:
         if self._auth_mode not in ("password",):
             raise RuntimeError("login() requires user_id + password auth mode.")
 
-        _LOGGER.debug("SolarOfThings: logging in as %s", self._user_id)
+        _LOGGER.debug("SolarOfThings: logging in as %s", _mask_account(self._user_id))
 
         import json as _json
         # The Siseli portal transmits the password as MD5(plaintext) lowercase hex —
@@ -688,14 +742,14 @@ class SolarOfThingsAPI:
 
         headers = _make_signed_headers(body_bytes)
 
-        resp = requests.post(
+        resp = self._request(
+            "POST",
             f"{API_AUTH_BASE_URL}{API_LOGIN}",
             data=body_bytes,
             headers=headers,
-            timeout=30,
+            auth=False,
         )
-        resp.raise_for_status()
-        data = resp.json()
+        data = self._parse(resp, allow_error_codes=True)
 
         if data.get("code") not in (0, None, "0"):
             msg = data.get("message") or data.get("msg") or str(data)
@@ -713,23 +767,27 @@ class SolarOfThingsAPI:
 
         _LOGGER.debug("SolarOfThings: refreshing access token")
 
-        resp = requests.post(
-            f"{API_AUTH_BASE_URL}{API_REFRESH_TOKEN_ENDPOINT}",
-            json={"refreshToken": self._refresh_token},
-            headers={
-                "Accept": "application/json",
-                "Content-Type": "application/json; charset=utf-8",
-                "Origin": "https://solar.siseli.com",
-                "Referer": "https://solar.siseli.com/",
-            },
-            timeout=30,
-        )
+        try:
+            resp = self._request(
+                "POST",
+                f"{API_AUTH_BASE_URL}{API_REFRESH_TOKEN_ENDPOINT}",
+                json_body={"refreshToken": self._refresh_token},
+                headers={
+                    "Accept": "application/json",
+                    "Content-Type": "application/json; charset=utf-8",
+                    "Origin": "https://solar.siseli.com",
+                    "Referer": "https://solar.siseli.com/",
+                },
+                auth=False,
+            )
+        except NetworkError as err:
+            if err.http_status in (401, 403):
+                raise TokenExpiredError(
+                    "Refresh token rejected by server (expired or invalid)."
+                ) from err
+            raise
 
-        if resp.status_code in (401, 403):
-            raise TokenExpiredError("Refresh token rejected by server (expired or invalid).")
-
-        resp.raise_for_status()
-        data = resp.json()
+        data = self._parse(resp, allow_error_codes=True)
 
         if data.get("code") not in (0, None, "0"):
             raise TokenExpiredError(
@@ -854,47 +912,145 @@ class SolarOfThingsAPI:
 
     # ─── Internal HTTP helper ──────────────────────────────────────────────────
 
-    def _post(self, path: str, payload: dict[str, Any], *, timeout: int = 30) -> dict[str, Any]:
-        """Perform a POST to a data endpoint, automatically refreshing the token on 401.
+    def _request(
+        self,
+        method: str,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json_body: Any = None,
+        data: bytes | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: int = 30,
+        retry: bool = True,
+        auth: bool = True,
+    ) -> requests.Response:
+        """Send one request, retrying only what is safe to repeat.
 
-        On second 401 (after refresh) raises TokenExpiredError.
-        Uses API_BASE_URL (solar.siseli.com) — not the auth base URL.
+        Transient failures (connection, timeout, 429, 502-504) are retried with
+        exponential backoff; ``Retry-After`` wins when the server sends it.  A
+        401/403 triggers one forced token refresh and a single replay.  Writes
+        pass ``retry=False`` — the write endpoint has no idempotency key, so a
+        second send could apply the same setting twice.
         """
-        self._ensure_token_valid()
+        retryable = retry and not any(url.endswith(path) for path in _NON_RETRYABLE_PATHS)
+        attempts = 1 + (_MAX_RETRIES if retryable else 0)
+        reauthenticated = False
+        attempt = 0
 
-        resp = self.session.post(f"{API_BASE_URL}{path}", json=payload, timeout=timeout)
+        while True:
+            if auth:
+                self._ensure_token_valid()
+            request_headers = dict(headers or {})
+            if auth:
+                request_headers.setdefault("IOT-Token", self._access_token or "")
+                request_headers.setdefault("IOT-Time-Zone", self._time_zone)
 
-        if resp.status_code == 401:
-            _LOGGER.warning("SolarOfThings: received 401; forcing token refresh")
-            # Force an immediate refresh even if _token_needs_refresh() is False
-            self._access_expires = None
-            self._ensure_token_valid()
-            resp = self.session.post(f"{API_BASE_URL}{path}", json=payload, timeout=timeout)
+            try:
+                response = self.session.request(
+                    method,
+                    url,
+                    params=params,
+                    json=json_body,
+                    data=data,
+                    headers=request_headers,
+                    timeout=timeout,
+                )
+            except requests.RequestException as err:
+                attempt += 1
+                if attempt < attempts:
+                    _LOGGER.debug(
+                        "SolarOfThings: retrying %s %s after %s", method, url.split("?")[0], err
+                    )
+                    time.sleep(_RETRY_BACKOFF * (2 ** (attempt - 1)))
+                    continue
+                raise NetworkError(f"{method} {url.split('?')[0]} failed: {err}") from err
 
-        resp.raise_for_status()
-        return resp.json()
+            status = response.status_code
 
-    def _get(self, path: str, params: dict[str, Any], *, timeout: int = 30) -> dict[str, Any]:
-        """Perform a GET to a data endpoint, refreshing the token once on 401.
+            if status in (401, 403) and auth and not reauthenticated:
+                reauthenticated = True
+                _LOGGER.warning(
+                    "SolarOfThings: received %s; forcing token refresh", status
+                )
+                self._access_expires = None
+                self._ensure_token_valid()
+                continue
 
-        Mirrors _post's retry behaviour: on a second 401 the nested
-        _ensure_token_valid raises TokenExpiredError, which the coordinator
-        turns into a re-auth flow.
+            if status in _RETRYABLE_STATUSES:
+                attempt += 1
+                if attempt < attempts:
+                    wait = _retry_after(response) if status == 429 else None
+                    time.sleep(
+                        min(wait, 30.0)
+                        if wait is not None
+                        else _RETRY_BACKOFF * (2 ** (attempt - 1))
+                    )
+                    continue
+                if status == 429:
+                    raise RateLimitError(
+                        f"HTTP 429 for {method} {url.split('?')[0]}",
+                        retry_after=_retry_after(response),
+                    )
+                raise NetworkError(
+                    f"HTTP {status} for {method} {url.split('?')[0]}", http_status=status
+                )
+
+            if not response.ok:
+                raise NetworkError(
+                    f"HTTP {status} for {method} {url.split('?')[0]}", http_status=status
+                )
+            return response
+
+    @staticmethod
+    def _parse(response: requests.Response, *, allow_error_codes: bool = False) -> dict[str, Any]:
+        """Return the JSON body, or fail with something better than a traceback.
+
+        The API always answers ``{code, message, data}``; anything else is a
+        proxy error page or a changed contract, and should say so.
         """
-        self._ensure_token_valid()
+        try:
+            body = response.json()
+        except ValueError as err:
+            raise InvalidResponseError(
+                f"Response from {response.url.split('?')[0]} is not JSON"
+            ) from err
+        if not isinstance(body, dict):
+            raise InvalidResponseError(
+                f"Response from {response.url.split('?')[0]} has unexpected shape"
+            )
+        code = body.get("code")
+        if not allow_error_codes and code not in (0, None, "0"):
+            raise ApiError(code, str(body.get("message") or body.get("msg") or ""))
+        return body
 
-        url = f"{API_BASE_URL}{path}"
-        resp = self.session.get(url, params=params, timeout=timeout)
+    def _post(
+        self,
+        path: str,
+        payload: dict[str, Any],
+        *,
+        timeout: int = 30,
+        allow_error_codes: bool = False,
+    ) -> dict[str, Any]:
+        """POST to a data endpoint and return the parsed body."""
+        response = self._request(
+            "POST", f"{API_BASE_URL}{path}", json_body=payload, timeout=timeout
+        )
+        return self._parse(response, allow_error_codes=allow_error_codes)
 
-        if resp.status_code == 401:
-            _LOGGER.warning("SolarOfThings: received 401 on GET; forcing token refresh")
-            # Force an immediate refresh even if _token_needs_refresh() is False
-            self._access_expires = None
-            self._ensure_token_valid()
-            resp = self.session.get(url, params=params, timeout=timeout)
-
-        resp.raise_for_status()
-        return resp.json()
+    def _get(
+        self,
+        path: str,
+        params: dict[str, Any],
+        *,
+        timeout: int = 30,
+        allow_error_codes: bool = False,
+    ) -> dict[str, Any]:
+        """GET from a data endpoint and return the parsed body."""
+        response = self._request(
+            "GET", f"{API_BASE_URL}{path}", params=params, timeout=timeout
+        )
+        return self._parse(response, allow_error_codes=allow_error_codes)
 
     # ─── Public properties (for persistence in HA config entry) ───────────────
 
@@ -1376,7 +1532,9 @@ class SolarOfThingsAPI:
         endpoint (issue #7).  Returns an empty dict when the endpoint responds
         without field data, so "no data" and "unsupported" behave identically.
         """
-        data = self._get(API_ENERGY_FLOW, {"deviceId": device_id, "dataSource": 1})
+        data = self._get(
+            API_ENERGY_FLOW, {"deviceId": device_id, "dataSource": 1}, allow_error_codes=True
+        )
 
         code = data.get("code")
         if code not in (0, None, "0"):
@@ -1477,21 +1635,13 @@ class SolarOfThingsAPI:
         year = now.year
         month_key = f"{year}-{str(now.month).zfill(2)}"
 
-        self._ensure_token_valid()
-        resp = self.session.post(
+        resp = self._request(
+            "POST",
             f"{API_BASE_URL}{API_MONTHLY_SUMMARY}"
             f"?stationId={station_id}&summaryCategoryKey=pvInverterElectricityQuantityClass",
-            json={"time": str(year)},
-            timeout=30,
+            json_body={"time": str(year)},
         )
-        resp.raise_for_status()
-        data = resp.json()
-
-        if data.get("code") not in (0, None):
-            raise RuntimeError(
-                f"Monthly summary error code={data.get('code')} "
-                f"message={data.get('message')}"
-            )
+        data = self._parse(resp)
 
         result = parse_monthly_summary(data, month_key)
         if _LOGGER.isEnabledFor(logging.DEBUG):
@@ -1540,9 +1690,8 @@ class SolarOfThingsAPI:
             f"{API_BASE_URL}{path}?stationId={station_id}"
             f"&summaryCategoryKey={SUMMARY_CATEGORY}"
         )
-        resp = self.session.post(url, json=body or {}, timeout=30)
-        resp.raise_for_status()
-        data = resp.json()
+        resp = self._request("POST", url, json_body=body or {})
+        data = self._parse(resp)
         if data.get("code") not in (0, None):
             raise RuntimeError(
                 f"Summary error code={data.get('code')} message={data.get('message')}"
@@ -1593,12 +1742,11 @@ class SolarOfThingsAPI:
 
     def _write_setting(self, device_id: str, key: str, value: Any) -> None:
         """Write a single device setting key=value via the remote config write API."""
-        self._ensure_token_valid()
         url = f"{API_BASE_URL}{API_SETTINGS_SET}?deviceId={device_id}"
         payload = {"deviceId": device_id, "key": key, "value": value}
-        resp = self.session.post(url, json=payload, timeout=30)
-        resp.raise_for_status()
-        data = resp.json()
+        # retry=False: the write endpoint has no idempotency key.
+        resp = self._request("POST", url, json_body=payload, retry=False)
+        data = self._parse(resp)
         if data.get("code") not in (0, None):
             raise RuntimeError(
                 f"Settings write error code={data.get('code')} "
@@ -1612,11 +1760,9 @@ class SolarOfThingsAPI:
         contains at least 'key', 'value', and 'valueDisplay' fields.
         The endpoint accepts a plain IOT-Token header (no IOT-Open-Sign).
         """
-        self._ensure_token_valid()
         url = f"{API_BASE_URL}{API_SETTINGS_GET}?deviceId={device_id}"
-        resp = self.session.post(url, json={}, timeout=30)
-        resp.raise_for_status()
-        data = resp.json()
+        resp = self._request("POST", url, json_body={})
+        data = self._parse(resp)
         if data.get("code") not in (0, None):
             raise RuntimeError(
                 f"Settings fetch error code={data.get('code')} "

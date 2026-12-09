@@ -27,13 +27,21 @@ def _payload(*stamps: str) -> dict:
 
 
 class _StubAPI(SolarOfThingsAPI):
-    """API with the HTTP layer replaced by a canned payload."""
+    """API with the HTTP layer replaced by a canned payload.
+
+    "Now" is pinned: the window is clamped against the current time, so a test
+    written around a fixed date starts failing once the wall clock moves past
+    the clamp on its own.
+    """
+
+    NOW = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
 
     def __init__(self, payload: dict) -> None:
         # A token is required by the constructor; _post is stubbed out.
         super().__init__(iot_token="test-token", time_zone="UTC")
         self._stub_payload = payload
         self.requests: list[dict] = []
+        self._now = lambda: self.NOW
 
     def _post(self, path, payload, **kwargs):  # noqa: ANN001 - test double
         self.requests.append(payload)

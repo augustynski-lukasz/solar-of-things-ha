@@ -33,10 +33,16 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import SolarOfThingsAPI, TokenExpiredError
+from .api import (
+    AuthenticationError,
+    RateLimitError,
+    SolarOfThingsAPI,
+    TokenExpiredError,
+)
 from .attributes import (
     Catalogue,
     detect_voltage_family,
@@ -425,13 +431,16 @@ class SolarOfThingsStationCoordinator(DataUpdateCoordinator):
                 self.api.fetch_monthly_summary, self.station_id
             )
             return {"devices": devices, "monthly": monthly}
-        except TokenExpiredError as err:
+        except (TokenExpiredError, AuthenticationError) as err:
             _LOGGER.error(
-                "SolarOfThings station %s: token expired — triggering re-auth: %s",
-                self.station_id, err,
+                "SolarOfThings station %s: credentials rejected: %s", self.station_id, err
             )
-            self._entry.async_start_reauth(self.hass)
-            raise UpdateFailed(f"Token expired: {err}") from err
+            raise ConfigEntryAuthFailed(f"Token expired: {err}") from err
+        except RateLimitError as err:
+            raise UpdateFailed(
+                "Station rate limited"
+                + (f" (retry after {err.retry_after:.0f}s)" if err.retry_after else "")
+            ) from err
         except Exception as err:
             raise UpdateFailed(f"Station update failed: {err}") from err
 
@@ -505,13 +514,18 @@ class SolarOfThingsDeviceCoordinator(DataUpdateCoordinator):
                 "station_id": self.station_id,
                 "device_meta": self.device_meta,
             }
-        except TokenExpiredError as err:
+        except (TokenExpiredError, AuthenticationError) as err:
+            # ConfigEntryAuthFailed makes Home Assistant raise its own reauth
+            # prompt; UpdateFailed would just keep the entities unavailable.
             _LOGGER.error(
-                "SolarOfThings device %s: token expired — triggering re-auth: %s",
-                self.device_id, err,
+                "SolarOfThings device %s: credentials rejected: %s", self.device_id, err
             )
-            self._entry.async_start_reauth(self.hass)
-            raise UpdateFailed(f"Token expired: {err}") from err
+            raise ConfigEntryAuthFailed(f"Token expired: {err}") from err
+        except RateLimitError as err:
+            raise UpdateFailed(
+                f"Device {self.device_id} rate limited"
+                + (f" (retry after {err.retry_after:.0f}s)" if err.retry_after else "")
+            ) from err
         except Exception as err:
             raise UpdateFailed(
                 f"Device update failed for {self.device_id}: {err}"

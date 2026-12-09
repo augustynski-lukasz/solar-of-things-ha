@@ -37,9 +37,7 @@ TOTAL = {"code": 0, "data": {"properties": [
 class _Resp:
     def __init__(self, body):
         self._body = body
-
-    def raise_for_status(self):
-        return None
+        self.url = "https://solar.siseli.com/apis/test"
 
     def json(self):
         return self._body
@@ -50,17 +48,17 @@ def _station_api(total=TOTAL, month=MONTH):
     api._ensure_token_valid = lambda: None
     api._now = lambda: datetime(2026, 10, 22, 16, tzinfo=timezone.utc)
 
-    def _post(url, **k):
+    def _body_for(url, kwargs):
         if "category/yearly" in url:
-            return _Resp(YEARLY)
+            return YEARLY
         if "category/monthly" in url:
-            assert k["json"] == {"time": "2026-10"}
-            return _Resp(month)
+            assert kwargs.get("json_body") == {"time": "2026-10"}
+            return month
         if "category/total" in url:
-            return _Resp(total)
+            return total
         raise AssertionError(url)
 
-    api.session.post = _post
+    api._request = lambda method, url, **kwargs: _Resp(_body_for(url, kwargs))
     return api
 
 
@@ -77,8 +75,8 @@ def test_period_failure_leaves_only_that_sensor_unknown() -> None:
         raise RuntimeError("portal down")
 
     api = _station_api()
-    real = api.session.post
-    api.session.post = lambda url, **k: boom() if "category/total" in url else real(url, **k)
+    real = api._request
+    api._request = lambda method, url, **k: boom() if "category/total" in url else real(method, url, **k)
     data = api.fetch_monthly_summary("s")
     assert data["lifetime_pv_generated"] is None
     assert data["daily_pv_generated"] == 2.646

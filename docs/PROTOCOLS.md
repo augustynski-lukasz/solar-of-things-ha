@@ -310,7 +310,25 @@ returned the identical `data.time` and identical values: the cloud holds one
 snapshot until the dongle uploads again (~5–6 min). Polling faster than that
 costs requests and buys no freshness; `fast/supported` is `false` here anyway.
 
-## What the API does not tell you
+## Transport policy
+
+How the client treats failures, and why:
+
+| Situation | Behaviour |
+|---|---|
+| connection error, timeout, 502/503/504 | retried twice with exponential backoff (0.5 s, 1 s) |
+| HTTP 429 | retried, but `Retry-After` wins (capped at 30 s); then `RateLimitError` |
+| HTTP 401/403 | one forced token refresh, then a single replay; still failing means `ConfigEntryAuthFailed`, so Home Assistant raises its own reauth prompt |
+| any other 4xx/5xx | `NetworkError` with the status, no retry |
+| body is not JSON, or not `{code, message, data}` | `InvalidResponseError` |
+| `code != 0` in the body | `ApiError` carrying the code and message |
+| `POST /apis/remote/device/config/write` | **never** retried — the endpoint has no idempotency key, so a second send could apply the same setting twice |
+
+The write path is refused a retry by URL even when a caller asks for one, which
+is the same defence the Python SDK uses. Reads are idempotent and cheap
+(~0.4 s), so retrying them is free.
+
+
 
 - No min/max/step for settings (see above).
 - No error text worth showing a user; the codes above are all you get.

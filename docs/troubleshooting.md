@@ -20,8 +20,11 @@ turn out to be one of five things.
 - The coordinator failed its last poll (portal down, token expired, network).
   `unavailable` is the honest state here — the integration does not fake the
   last value forever.
-- If it lasts, check the token: an expired refresh token triggers the reauth
-  notification. Reauthenticate from **Settings → Devices & Services**.
+- If it lasts, check the token: an expired refresh token now raises
+  `ConfigEntryAuthFailed`, so Home Assistant shows its own **Reauthenticate**
+  prompt on the integration card — use that rather than deleting the entry.
+- A `429` backs off and retries by itself; `retry after Ns` in the log is the
+  server's own instruction, not an error.
 
 ## A reading is missing entirely
 
