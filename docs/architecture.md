@@ -36,12 +36,13 @@ config entry (user/password/station/timezone)
    A key the device never sends (this model has one MPPT, so `pv2Voltage`,
    `pv2Current`, `pv2Power`, `pv2Temperature`, `dcRectificationTemperature` and
    the `tqf*` counters) would otherwise sit `unknown` forever.
-3. **Legacy tables** (`SENSOR_DEFINITIONS`, `ENERGY_FLOW_EXTRA_SENSORS`,
-   `ENERGY_FLOW_RULES`) — still in `const.py` and applied as a `setdefault`
-   fallback. They cover the six keys the integration derives itself
-   (`pvInputPower`, `acOutputActivePower`, `batteryPower`, `batterySOC`,
-   `gridPower`, `loadPower`), which never appear in the vendor's live state
-   payload because they are calculations, not readings.
+3. **Derived specs** (`attributes.derived_specs()`) — the readings the portal
+   calculates rather than measures (`pvInputPower`, `acOutputActivePower`,
+   `batteryPower`, `batterySOC`, `gridPower`, `loadPower`, and the per-string
+   `pv1/pv2` variants). They never appear in the vendor's live state payload,
+   so they cannot come from the catalogue; the catalogue still wins wherever it
+   names the same reading. `station_specs()` covers the station-level summaries
+   the same way.
 
 ## Discovery rules (`attributes.py`)
 

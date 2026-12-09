@@ -83,24 +83,6 @@ API_ENERGY_FLOW    = "/apis/deviceState/simple/energy/flow/v1"
 TOKEN_REFRESH_LEAD_SECONDS = 300  # 5 minutes
 
 # ─── Sensor keys ───────────────────────────────────────────────────────────────
-SENSOR_KEYS = [
-    "pvInputPower",
-    "acOutputActivePower",
-    "batteryDischargeCurrent",
-    "batteryChargingCurrent",
-    "batteryVoltage",
-    "feedInPower",
-    "batteryPower",
-    "batterySOC",
-    "gridPower",
-    "loadPower",
-    "pv1InputPower",
-    "pv2InputPower",
-    "pvInputVoltage",
-    "pv2InputVoltage",
-    "acInputVoltage",
-]
-
 # ─── Energy-flow fallback mapping ──────────────────────────────────────────────
 # Several inverter / WiFi-dongle firmware families never populate the historical
 # time-series endpoint (API_TIME_SERIES) that this integration reads by default,

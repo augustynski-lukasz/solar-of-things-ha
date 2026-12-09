@@ -9,7 +9,7 @@ custom_components/solar_of_things/
 ├── __init__.py        setup, coordinator, catalogue cache (compacted on disk)
 ├── api.py             the vendor API client — endpoints, signing, parsing
 ├── attributes.py      catalogue → EntitySpec (pure functions, no HA imports)
-├── const.py           endpoint paths, legacy tables, catalogue policy tables
+├── const.py           endpoint paths, derived readings, catalogue policy tables
 ├── config_flow.py     UI flow (credentials, station/device picker, options)
 ├── device.py          device registry helpers
 ├── sensor.py          reading entities
@@ -21,6 +21,11 @@ custom_components/solar_of_things/
 The split that matters: **`attributes.py` has no Home Assistant imports and no
 I/O**, so the entire entity policy is testable against a captured catalogue
 payload without a running instance.
+
+Every platform consumes the same `EntitySpec`. There is no per-platform
+definition table and no second shape a sensor can arrive in: a spec either comes
+from the catalogue, from `derived_specs()` or from `station_specs()`, and the
+platform turns it into an entity.
 
 ## Tests
 

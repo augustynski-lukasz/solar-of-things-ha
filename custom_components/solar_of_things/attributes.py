@@ -45,6 +45,7 @@ from .const import (
     CATALOGUE_SKIP_KEYS,
     CATALOGUE_WINDOW_KEYS,
     SENSOR_DEFINITIONS,
+    STATION_SENSOR_PREFIXES,
     UNIT_DEVICE_CLASS,
 )
 
@@ -435,23 +436,56 @@ def build_specs(
     return specs
 
 
-def sensor_definitions(specs: Iterable[EntitySpec]) -> dict[str, dict[str, Any]]:
-    """Shape specs the way the existing sensor classes expect a definition."""
-    definitions: dict[str, dict[str, Any]] = {}
-    for spec in specs:
-        if spec.platform != PLATFORM_SENSOR:
+def derived_specs() -> dict[str, EntitySpec]:
+    """Readings the integration computes itself.
+
+    ``pvInputPower``, ``batterySOC`` and friends never appear in the vendor's
+    live payload — the portal calculates them, and so do we.  They live in
+    ``SENSOR_DEFINITIONS`` only because there is nowhere else to describe them;
+    the catalogue still wins wherever both name the same reading.
+    """
+    specs: dict[str, EntitySpec] = {}
+    for key, definition in SENSOR_DEFINITIONS.items():
+        if key.startswith(STATION_SENSOR_PREFIXES):
             continue
-        definitions[spec.key] = {
-            "name": spec.name,
-            "unit": spec.unit,
-            "device_class": spec.device_class,
-            "icon": spec.icon,
-            "enabled_default": spec.enabled_default,
-            "source": spec.source,
-            "options": spec.options,
-            "choices": {value: label for value, label in spec.choices},
-        }
-    return definitions
+        unit = definition.get("unit")
+        device_class = definition.get("device_class")
+        if device_class is None and unit:
+            device_class = UNIT_DEVICE_CLASS.get(unit.lower(), (None, None))[1]
+        if device_class is None and unit == "%" and "battery" in key.lower():
+            device_class = "battery"
+        specs[key] = EntitySpec(
+            key=key,
+            platform=PLATFORM_SENSOR,
+            name=definition.get("name") or key,
+            unit=unit,
+            device_class=device_class,
+            icon=definition.get("icon"),
+            enabled_default=True,
+            read_only=True,
+            source="derived",
+        )
+    return specs
+
+
+def station_specs() -> dict[str, EntitySpec]:
+    """Station-level summary readings (daily, monthly, yearly, lifetime)."""
+    specs: dict[str, EntitySpec] = {}
+    for key, definition in SENSOR_DEFINITIONS.items():
+        if not key.startswith(STATION_SENSOR_PREFIXES):
+            continue
+        specs[key] = EntitySpec(
+            key=key,
+            platform=PLATFORM_SENSOR,
+            name=definition.get("name") or key,
+            unit=definition.get("unit"),
+            device_class=definition.get("device_class"),
+            icon=definition.get("icon"),
+            enabled_default=True,
+            read_only=True,
+            source="station",
+        )
+    return specs
 
 
 def merge_sticky(previous: dict[str, Any], fresh: dict[str, Any]) -> dict[str, Any]:

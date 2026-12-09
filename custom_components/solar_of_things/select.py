@@ -25,7 +25,6 @@ OUTPUT_MODE_BY_VALUE: dict[int, str] = {
     1: "Solar First (SUB)",
     2: "Solar+Battery First (SBU)",
 }
-OUTPUT_MODES = list(OUTPUT_MODE_BY_VALUE.values())
 
 # Real API key: chargerSourcePrioritySetting  (integer value)
 # 0 = CSO  Solar + Utility charging (utility has priority)
@@ -36,7 +35,6 @@ CHARGER_PRIORITY_BY_VALUE: dict[int, str] = {
     1: "Solar First (SNU)",
     2: "Solar Only (OSO)",
 }
-CHARGER_PRIORITIES = list(CHARGER_PRIORITY_BY_VALUE.values())
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
@@ -58,20 +56,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             if spec.platform == PLATFORM_SELECT
         ] if catalogue else []
 
-        if specs:
-            entities.extend(
-                SolarOfThingsCatalogueSelect(
-                    api, coordinator, station_id, device_id, device_name, spec
-                )
-                for spec in specs
+        entities.extend(
+            SolarOfThingsCatalogueSelect(
+                api, coordinator, station_id, device_id, device_name, spec
             )
-        else:
-            entities.extend(
-                [
-                    SolarOfThingsOperatingModeSelect(api, coordinator, station_id, device_id, device_name),
-                    SolarOfThingsBatteryPrioritySelect(api, coordinator, station_id, device_id, device_name),
-                ]
-            )
+            for spec in specs
+        )
 
     async_add_entities(entities)
 
@@ -153,75 +143,3 @@ class SolarOfThingsCatalogueSelect(_BaseSelect):
                 await self.coordinator.async_request_refresh()
                 return
         raise ValueError(f"{option!r} is not a valid option for {self.entity_id}")
-
-
-class SolarOfThingsOperatingModeSelect(_BaseSelect):
-    """Select entity for Output Source Priority (outputSourcePrioritySetting).
-
-    Reflects the real device API key.  Values 0/1/2 map to USO/SUB/SBU.
-    """
-
-    _canonical_key = "outputSourcePrioritySetting"
-
-    def __init__(self, api, coordinator, station_id: str, device_id: str, device_name: str) -> None:
-        super().__init__(api, coordinator, station_id, device_id, device_name)
-        self._attr_name = f"{device_name} Output Source Priority"
-        self._attr_unique_id = f"{DOMAIN}_{station_id}_{device_id}_operating_mode"
-        self._attr_options = OUTPUT_MODES
-        self._attr_icon = "mdi:cog"
-
-    @property
-    def current_option(self) -> str | None:
-        settings = ((self.coordinator.data or {}).get("settings") or {})
-        key = resolve_setting_key(settings, self._canonical_key)
-        entry = settings.get(key) if key else None
-        if entry is None:
-            return None
-        raw = entry.get("value") if isinstance(entry, dict) else entry
-        try:
-            return OUTPUT_MODE_BY_VALUE.get(int(raw))
-        except (TypeError, ValueError):
-            return None
-
-    async def async_select_option(self, option: str) -> None:
-        settings = (self.coordinator.data or {}).get("settings")
-        await self.hass.async_add_executor_job(
-            self._api.set_operating_mode, self._device_id, option, settings
-        )
-        await self.coordinator.async_request_refresh()
-
-
-class SolarOfThingsBatteryPrioritySelect(_BaseSelect):
-    """Select entity for Charger Source Priority (chargerSourcePrioritySetting).
-
-    Reflects the real device API key.  Values 0/1/2 map to CSO/SNU/OSO.
-    """
-
-    _canonical_key = "chargerSourcePrioritySetting"
-
-    def __init__(self, api, coordinator, station_id: str, device_id: str, device_name: str) -> None:
-        super().__init__(api, coordinator, station_id, device_id, device_name)
-        self._attr_name = f"{device_name} Charger Source Priority"
-        self._attr_unique_id = f"{DOMAIN}_{station_id}_{device_id}_battery_priority"
-        self._attr_options = CHARGER_PRIORITIES
-        self._attr_icon = "mdi:battery-sync"
-
-    @property
-    def current_option(self) -> str | None:
-        settings = ((self.coordinator.data or {}).get("settings") or {})
-        key = resolve_setting_key(settings, self._canonical_key)
-        entry = settings.get(key) if key else None
-        if entry is None:
-            return None
-        raw = entry.get("value") if isinstance(entry, dict) else entry
-        try:
-            return CHARGER_PRIORITY_BY_VALUE.get(int(raw))
-        except (TypeError, ValueError):
-            return None
-
-    async def async_select_option(self, option: str) -> None:
-        settings = (self.coordinator.data or {}).get("settings")
-        await self.hass.async_add_executor_job(
-            self._api.set_battery_priority, self._device_id, option, settings
-        )
-        await self.coordinator.async_request_refresh()

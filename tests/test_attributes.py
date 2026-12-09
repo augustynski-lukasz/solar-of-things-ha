@@ -30,7 +30,8 @@ from custom_components.solar_of_things.attributes import (
     build_specs,
     classify,
     parse_catalogue,
-    sensor_definitions,
+    derived_specs,
+    station_specs,
 )
 from custom_components.solar_of_things.const import (
     CATALOGUE_CRITICAL_STATS,
@@ -236,29 +237,19 @@ def test_build_specs_adds_critical_setting_mirrors():
         assert specs[key].enabled_default is False
 
 
-def test_sensor_definitions_only_exports_sensors():
-    catalogue = parse_catalogue(
-        {
-            "data": {
-                "attributesGroups": [
-                    _group(
-                        "Battery Status",
-                        {"key": "batteryVoltage", "unit": "V", "isStateAttribute": True},
-                        {"key": "maximumChargingCurrentSetting", "unit": "A",
-                         "isConfigAttribute": True, "isWritableConfigAttribute": True},
-                    )
-                ]
-            }
-        }
-    )
+def test_derived_and_station_specs_are_split():
+    """Two tables, two jobs: calculated readings vs station summaries."""
+    derived = derived_specs()
+    station = station_specs()
 
-    definitions = sensor_definitions(build_specs(catalogue).values())
+    assert "batterySOC" in derived
+    assert "pvInputPower" in derived
+    assert all(spec.platform == "sensor" for spec in derived.values())
+    assert not any(key.startswith("monthly_") for key in derived)
 
-    assert "batteryVoltage" in definitions
-    assert definitions["batteryVoltage"]["unit"] == "V"
-    assert definitions["batteryVoltage"]["source"] == "time_series"
-    # A control must not leak into the sensor platform.
-    assert "maximumChargingCurrentSetting" not in definitions
+    assert "monthly_pv_generated" in station
+    assert "lifetime_pv_generated" in station
+    assert not any(key in station for key in derived)
 
 
 def test_voltage_limits_scale_with_the_battery_family():
@@ -352,7 +343,7 @@ def test_device_definitions_forward_the_display_filter():
     supported-key set through, so the catalogue created entities for attributes
     the portal does not display (pv2 on a single-MPPT unit).
     """
-    from custom_components.solar_of_things.sensor import _device_definitions
+    from custom_components.solar_of_things.sensor import _device_specs
 
     catalogue = parse_catalogue(
         {
@@ -368,10 +359,11 @@ def test_device_definitions_forward_the_display_filter():
         }
     )
 
-    definitions = _device_definitions(catalogue, 24, {"batteryVoltage"})
+    specs = _device_specs(catalogue, 24, {"batteryVoltage"})
 
-    assert "pv2Voltage" not in definitions
-    assert "batteryVoltage" in definitions
+    assert "pv2Voltage" not in specs
+    assert "batteryVoltage" in specs
+    assert specs["batteryVoltage"].unit == "V"
 
 
 def test_setting_not_shown_in_the_app_is_not_a_control():
