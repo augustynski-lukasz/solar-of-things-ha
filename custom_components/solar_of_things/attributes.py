@@ -57,6 +57,8 @@ PLATFORM_TEXT = "text"
 #: names keeps the entity ids stable across the migration — an entity id is
 #: derived from the name on first creation only, but a *changed* name still
 #: renames the entity in the UI and looks like churn to the user.
+#: Kept for the legacy-only keys (the six the integration derives itself);
+#: catalogue attributes take their name from the portal.
 LEGACY_NAMES: dict[str, str] = {
     key: definition["name"]
     for key, definition in SENSOR_DEFINITIONS.items()
@@ -111,11 +113,16 @@ class Catalogue:
         return {attribute.key: attribute for attribute in self.attributes}
 
     def state_keys(self) -> tuple[str, ...]:
-        """Keys worth requesting from the time-series endpoint."""
+        """Keys worth requesting from the time-series endpoint.
+
+        Unit-less readings are included: flags, modes and counters ("Battery
+        Not Connected", "Working Mode") are data the portal displays, so they
+        have to be requested like any other reading.
+        """
         return tuple(
             attribute.key
             for attribute in self.attributes
-            if attribute.is_state and attribute.unit and attribute.key not in CATALOGUE_SKIP_KEYS
+            if attribute.is_state and attribute.key not in CATALOGUE_SKIP_KEYS
         )
 
 
@@ -229,8 +236,13 @@ def limits_for(key: str, voltage_family: int | None) -> tuple[float, float, floa
 
 
 def _display_name(attribute: Attribute) -> str:
-    """Vendor label, unless an established name already exists for the key."""
-    return LEGACY_NAMES.get(attribute.key) or attribute.name
+    """Vendor label, so Home Assistant reads like the portal.
+
+    The integration used to keep its own names for keys it already published
+    ("Grid Voltage" for acInputVoltage), which made the entity list impossible
+    to compare with the app.  Entity ids therefore follow the vendor label.
+    """
+    return attribute.name or attribute.key
 
 
 def _unit_info(attribute: Attribute) -> tuple[str | None, str | None]:
@@ -326,10 +338,31 @@ def classify(attribute: Attribute, voltage_family: int | None = None) -> EntityS
     # ---- readings -------------------------------------------------------
     if attribute.is_state:
         if unit is None:
-            # Enum-ish state attributes (mode, status code, working mode) are
-            # not published yet: the sensor class has no enum handling and a
-            # raw numeric code is worse than nothing.
-            return None
+            # The portal shows plenty of readings without a unit: flags
+            # ("Battery Not Connected"), modes ("Working Mode"), versions and
+            # counters ("Battery Number In Series").  They are published too —
+            # as an enum sensor when the catalogue lists the labels, otherwise
+            # as a plain value.
+            if attribute.enum_values:
+                return EntitySpec(
+                    key=attribute.key,
+                    platform=PLATFORM_SENSOR,
+                    name=name,
+                    device_class="enum",
+                    options=tuple(label for _value, label in attribute.enum_values),
+                    choices=attribute.enum_values,
+                    enabled_default=enabled,
+                    read_only=True,
+                    source="time_series",
+                )
+            return EntitySpec(
+                key=attribute.key,
+                platform=PLATFORM_SENSOR,
+                name=name,
+                enabled_default=enabled,
+                read_only=True,
+                source="time_series",
+            )
         return EntitySpec(
             key=attribute.key,
             platform=PLATFORM_SENSOR,
@@ -400,6 +433,8 @@ def sensor_definitions(specs: Iterable[EntitySpec]) -> dict[str, dict[str, Any]]
             "icon": spec.icon,
             "enabled_default": spec.enabled_default,
             "source": spec.source,
+            "options": spec.options,
+            "choices": {value: label for value, label in spec.choices},
         }
     return definitions
 

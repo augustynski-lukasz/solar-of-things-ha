@@ -207,20 +207,14 @@ def test_destructive_commands_are_never_published():
         assert classify(_attr(key=key, is_config=True, is_writable=True)) is None
 
 
-def test_state_attribute_without_unit_is_skipped():
-    # mode / statusCode: a raw numeric code is worse than no entity at all.
-    assert classify(_attr(key="workingMode", is_state=True)) is None
-
-
-def test_established_names_win_over_the_vendor_label():
-    # loadPower already exists in the field as "Load Power"; the vendor calls
-    # it "Output Active Power".  Renaming would break entity ids and history.
+def test_entities_use_the_vendor_label():
+    """Names follow the portal so the entity list can be compared with the app."""
     spec = classify(
-        _attr(key="loadPower", name="Output Active Power", unit="W", is_state=True)
+        _attr(key="acInputVoltage", name="AC input voltage", unit="V", is_state=True)
     )
 
     assert spec is not None
-    assert spec.name == "Load Power"
+    assert spec.name == "AC input voltage"
 
 
 def test_build_specs_adds_critical_setting_mirrors():
@@ -427,3 +421,27 @@ def test_explicit_none_does_not_erase_a_value():
     from custom_components.solar_of_things.attributes import merge_sticky
 
     assert merge_sticky({"busVoltage": 410.0}, {"busVoltage": None})["busVoltage"] == 410.0
+
+
+def test_unitless_state_attribute_becomes_a_sensor():
+    """Flags, modes and counters are readings even without a unit."""
+    spec = classify(_attr(key="batteryNumberInSeries", is_state=True))
+
+    assert spec is not None
+    assert spec.platform == PLATFORM_SENSOR
+    assert spec.unit is None
+
+
+def test_unitless_enum_state_attribute_carries_its_labels():
+    spec = classify(
+        _attr(
+            key="batteryStatus",
+            is_state=True,
+            enum_values=(("0", "Normal"), ("1", "Alarm")),
+        )
+    )
+
+    assert spec is not None
+    assert spec.device_class == "enum"
+    assert spec.options == ("Normal", "Alarm")
+    assert dict(spec.choices) == {"0": "Normal", "1": "Alarm"}

@@ -525,9 +525,6 @@ CATALOGUE_SKIP_KEYS: frozenset[str] = frozenset(
         "clearFaultInformation",
         "clearPowerGeneration",
         "controlParametersToDefaultValue",
-        # Not a command, but a second name for acOutputActivePower: the portal
-        # labels both "Output Active Power" and they always agree.
-        "load_power",
         # Remote control channels: one-shot actions with no heartbeat value, so
         # an entity would sit permanently unavailable and could fire the action
         # by accident.  Hiding them is the safe reading of "do not automate".

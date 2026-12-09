@@ -187,7 +187,14 @@ class SolarOfThingsDeviceSensor(CoordinatorEntity, SensorEntity):
         self._sensor_definition = sensor_definition
 
         self._attr_has_entity_name = True
-        self._attr_translation_key = _TRANSLATION_KEYS.get(sensor_key)
+        # Catalogue entities carry the vendor's own label; the translation
+        # table only exists for the integration's legacy keys, and applying it
+        # to catalogue keys renamed "AC input voltage" back to "Grid Voltage".
+        self._attr_translation_key = (
+            None
+            if "source" in sensor_definition
+            else _TRANSLATION_KEYS.get(sensor_key)
+        )
         # Fallback name if no translation key
         if not self._attr_translation_key:
             # has_entity_name is True: Home Assistant composes the device name
@@ -201,7 +208,13 @@ class SolarOfThingsDeviceSensor(CoordinatorEntity, SensorEntity):
         unit = sensor_definition.get("unit")
         declared_class = sensor_definition.get("device_class")
         self._attr_entity_registry_enabled_default = sensor_definition.get("enabled_default", True)
-        if declared_class:
+        if declared_class == "enum":
+            # Unit-less reading with labels in the catalogue (Working Mode,
+            # Battery Status, flags).  An enum sensor must not carry a
+            # state_class, hence the separate branch.
+            self._attr_device_class = SensorDeviceClass.ENUM
+            self._attr_options = list(sensor_definition.get("options") or [])
+        elif declared_class:
             # Catalogue-driven entity: the device class comes from the vendor's
             # unit tag (attributes.UNIT_DEVICE_CLASS), so units Home Assistant
             # knows natively but this class never handled — kW, kVA, mV, min —
@@ -278,10 +291,19 @@ class SolarOfThingsDeviceSensor(CoordinatorEntity, SensorEntity):
         val = ts.get(self._sensor_key)
         if val is None:
             return None
+
+        choices = definition.get("choices") or {}
+        if choices:
+            # Catalogue labels are keyed by the raw value ("0"/"1"), which the
+            # API may send as a number or a string.
+            raw = str(val).strip()
+            return choices.get(raw) or choices.get(raw.removesuffix(".0")) or str(val)
+
         try:
             return round(float(val), 2)
-        except Exception:
-            return None
+        except (TypeError, ValueError):
+            # Versions, identifiers and other string readings.
+            return str(val)
 
 
 class SolarOfThingsStationMonthlySensor(CoordinatorEntity, SensorEntity):
