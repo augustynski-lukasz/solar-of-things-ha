@@ -47,7 +47,7 @@ config entry (user/password/station/timezone)
    `station_specs()` covers the station summaries the same way, from
    `STATION_READINGS`.
 
-## Discovery rules (`attributes.py`)
+## Discovery rules (`api/catalogue.py`)
 
 | Rule | Effect |
 |---|---|

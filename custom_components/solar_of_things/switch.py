@@ -11,7 +11,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import resolve_setting_key
 from .device import inverter_device_info
-from .attributes import PLATFORM_SWITCH, build_specs
+from .api.catalogue import PLATFORM_SWITCH, build_specs
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)

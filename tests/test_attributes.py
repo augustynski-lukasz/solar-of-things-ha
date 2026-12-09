@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from custom_components.solar_of_things.attributes import (
+from custom_components.solar_of_things.api.catalogue import (
     PLATFORM_NUMBER,
     PLATFORM_SELECT,
     PLATFORM_SENSOR,
@@ -33,7 +33,7 @@ from custom_components.solar_of_things.attributes import (
     derived_specs,
     station_specs,
 )
-from custom_components.solar_of_things.const import (
+from custom_components.solar_of_things.api.const import (
     CATALOGUE_LIMITS,
 )
 
@@ -233,7 +233,7 @@ def test_derived_and_station_specs_are_split():
 
 
 def test_voltage_limits_scale_with_the_battery_family():
-    from custom_components.solar_of_things.attributes import detect_voltage_family, limits_for
+    from custom_components.solar_of_things.api.catalogue import detect_voltage_family, limits_for
 
     key = "batteryConstantChargingVoltageSetting"
     limits_24 = limits_for(key, 24)
@@ -246,7 +246,7 @@ def test_voltage_limits_scale_with_the_battery_family():
 
 
 def test_voltage_family_detection():
-    from custom_components.solar_of_things.attributes import detect_voltage_family
+    from custom_components.solar_of_things.api.catalogue import detect_voltage_family
 
     assert detect_voltage_family({"batteryConstantChargingVoltageSetting": {"value": 29.1}}) == 24
     assert detect_voltage_family({"batteryConstantChargingVoltageSetting": {"value": 58.4}}) == 48
@@ -377,7 +377,7 @@ def test_setting_shown_in_device_settings_becomes_a_control():
 
 
 def test_missing_samples_keep_the_last_known_value():
-    from custom_components.solar_of_things.attributes import merge_sticky
+    from custom_components.solar_of_things.api.catalogue import merge_sticky
 
     previous = {"pvPower": 0.0, "batteryCapacity": 95.0, "batteryVoltage": 26.0}
     fresh = {"batteryVoltage": 25.8}
@@ -390,7 +390,7 @@ def test_missing_samples_keep_the_last_known_value():
 
 
 def test_explicit_none_does_not_erase_a_value():
-    from custom_components.solar_of_things.attributes import merge_sticky
+    from custom_components.solar_of_things.api.catalogue import merge_sticky
 
     assert merge_sticky({"busVoltage": 410.0}, {"busVoltage": None})["busVoltage"] == 410.0
 
@@ -443,7 +443,7 @@ def test_enum_settings_become_controls_without_an_allow_list():
 
 def test_disabled_matchers_cover_groups_and_prefixes():
     """One structure decides both: the BMS group and the tqf counters."""
-    from custom_components.solar_of_things.const import CATALOGUE_DISABLED_MATCHERS
+    from custom_components.solar_of_things.api.const import CATALOGUE_DISABLED_MATCHERS
 
     assert {kind for kind, _ in CATALOGUE_DISABLED_MATCHERS} == {"group", "prefix"}
 

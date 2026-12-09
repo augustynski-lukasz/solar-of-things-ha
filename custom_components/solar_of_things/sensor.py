@@ -21,7 +21,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .attributes import (
+from .api.catalogue import (
     PLATFORM_SENSOR,
     EntitySpec,
     build_specs,

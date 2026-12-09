@@ -17,7 +17,7 @@ from custom_components.solar_of_things.api import (
     SolarOfThingsAPI,
     resolve_setting_key,
 )
-from custom_components.solar_of_things.const import SETTING_KEY_ALIASES
+from custom_components.solar_of_things.api.const import SETTING_KEY_ALIASES
 
 # Trimmed from lukaszkwapien's writable-config dump for a FCHAO inverter
 # (#18) — a real device that exposes Output Source Priority under the

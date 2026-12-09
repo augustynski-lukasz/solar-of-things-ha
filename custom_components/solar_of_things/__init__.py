@@ -43,7 +43,7 @@ from .api import (
     SolarOfThingsAPI,
     TokenExpiredError,
 )
-from .attributes import (
+from .api.catalogue import (
     Catalogue,
     detect_voltage_family,
     merge_sticky,

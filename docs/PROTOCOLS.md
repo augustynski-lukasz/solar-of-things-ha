@@ -36,7 +36,7 @@ IOT-Open-Body-Hash : sha256(body_bytes).lower()
 IOT-Open-Sign      : see below
 ```
 
-Signing algorithm (`api.py::_make_signed_headers`):
+Signing algorithm (`api/signing.py::_make_signed_headers`):
 
 1. Build `{appId, bodyHash, nonce}`.
 2. Sort keys alphabetically, join as `k1=v1&k2=v2` — no URL encoding.

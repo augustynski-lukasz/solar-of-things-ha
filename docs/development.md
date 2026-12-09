@@ -6,21 +6,32 @@ Layout, tests, deploy, and the rules that keep this fork maintainable.
 
 ```
 custom_components/solar_of_things/
-├── __init__.py        setup, coordinator, catalogue cache (compacted on disk)
-├── api.py             the vendor API client — endpoints, signing, parsing
-├── attributes.py      catalogue → EntitySpec (pure functions, no HA imports)
-├── const.py           endpoint paths, derived readings, catalogue policy tables
+├── api/               the vendor API — no Home Assistant imports anywhere
+│   ├── client.py      transport: session, retry policy, token lifetime, endpoints
+│   ├── signing.py     IOT-Open-* request signing and app-secret decryption
+│   ├── parsing.py     payload → numbers (time series, energy flow, summaries)
+│   ├── catalogue.py   catalogue → EntitySpec (classify, build_specs)
+│   ├── const.py       endpoints, credentials, reading tables, catalogue policy
+│   └── errors.py      the exception tree
+├── __init__.py        setup, coordinators, catalogue cache (compacted on disk)
+├── const.py           Home Assistant-side config: DOMAIN, CONF_*, intervals
 ├── config_flow.py     UI flow (credentials, station/device picker, options)
 ├── device.py          device registry helpers
 ├── sensor.py          reading entities
 ├── number.py select.py switch.py text.py    control entities
-├── util.py            value coercion, unit helpers
+├── util.py            config-field helpers (whitespace, time zones)
 └── translations/      UI strings (en)
 ```
 
-The split that matters: **`attributes.py` has no Home Assistant imports and no
-I/O**, so the entire entity policy is testable against a captured catalogue
-payload without a running instance.
+The split that matters: **everything under `api/` is free of Home Assistant
+imports and free of I/O outside `client.py`**, so the wire protocol, the payload
+parsers and the entire entity policy are testable against captured payloads
+without a running instance.
+
+Add to `api/` when the code would still make sense talking to the vendor's API
+from a plain script. Add to the package root when it needs `hass`, an entity
+platform or a config entry. The dependency points one way: root → `api/`,
+never back.
 
 Every platform consumes the same `EntitySpec`. There is no per-platform
 definition table and no second shape a sensor can arrive in: a spec either comes
@@ -31,7 +42,8 @@ platform turns it into an entity.
 
 ```bash
 python3 -m py_compile custom_components/solar_of_things/*.py
-python3 tests/run_tests.py tests/test_attributes.py tests/test_time_series_window.py
+python3 tests/run_tests.py tests/test_attributes.py tests/test_time_series_window.py \
+    tests/test_transport.py
 ```
 
 35 tests cover: catalogue parsing, the classification matrix (readings, enum
@@ -60,7 +72,7 @@ place loads the old code and the new entities are simply absent.
 
 ## Iterating without the device
 
-Everything in `attributes.py` and the parsers can be exercised against captured
+Everything in `api/` can be exercised against captured
 payloads. When a rule changes:
 
 1. add a test that fails for the old behaviour, not just passes for the new one,

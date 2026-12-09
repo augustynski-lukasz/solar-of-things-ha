@@ -17,7 +17,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.solar_of_things import device as device_helpers
-from custom_components.solar_of_things.attributes import derived_specs
+from custom_components.solar_of_things.api.catalogue import derived_specs
 from custom_components.solar_of_things.const import DOMAIN
 from custom_components.solar_of_things.sensor import SolarOfThingsDeviceSensor
 
