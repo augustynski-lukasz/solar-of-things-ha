@@ -554,8 +554,10 @@ CATALOGUE_WINDOW_KEYS: frozenset[str] = frozenset(
 #: need a per-voltage-family table (24 V vs 48 V packs) and are added when the
 #: controls are wired up.
 CATALOGUE_LIMITS: dict[str, tuple[float, float, float]] = {
-    "maximumChargingCurrentSetting": (1.0, 200.0, 1.0),
-    "maximumMainsChargingCurrentSetting": (1.0, 200.0, 1.0),
+    # 0 A is a real setting on this inverter: with the AC relay closed it turns
+    # the charger off while the load keeps running from the grid (bypass).
+    "maximumChargingCurrentSetting": (0.0, 200.0, 1.0),
+    "maximumMainsChargingCurrentSetting": (0.0, 200.0, 1.0),
     "dischargeCurrentLimit": (1.0, 300.0, 1.0),
 }
 
