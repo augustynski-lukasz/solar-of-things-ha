@@ -9,21 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.10.2] - 2026-12-10
 
-### Fixed
-- **Brand icon resolution.** `brand/icon.png` was 192×192; hassfest requires
-  256×256 and annotated every run with `BRAND_IMAGES`. The icon shipped in the
-  2.10.0/2.10.1 ZIPs was the wrong size, so this release exists only to correct
-  it — no code change.
-
-## [2.10.1] - 2026-12-10
-
-### Changed
-- `manifest.json` declares `categories: ["energy"]`, which hassfest 2026.12 asks
-  for and the Marketplace uses to file the integration under Energy → Solar,
-  batteries and meters. No code change.
-
-## [2.10.0] - 2026-12-10
-
 First release of the [augustynski-lukasz](https://github.com/augustynski-lukasz) fork.
 Upstream is [Conexo-Casa/solar-of-things-ha](https://github.com/Conexo-Casa/solar-of-things-ha);
 everything here is on top of 2.9.3 and verified on an **EASUN SMT-4KW-24V-WIFI**
@@ -62,6 +47,14 @@ everything here is on top of 2.9.3 and verified on an **EASUN SMT-4KW-24V-WIFI**
 - `AC input voltage` is no longer renamed to `Grid Voltage` by the translation table.
 - Writes to settings accept 0 A charging current, which the inverter supports and which the
   bypass logic needs.
+
+### Packaging
+- `manifest.json` carries both codeowners and `categories: ["energy"]`, and points
+  documentation and the issue tracker at this repository rather than upstream.
+- `hacs.json` declares Home Assistant 2026.6 as the minimum instead of the unverified 2023.6.
+- The brand icon is 256×256 in `custom_components/solar_of_things/brand/`, the path hassfest
+  and HACS actually read — what the 2.10.0 and 2.10.1 tags shipped was the wrong size, which
+  is why those two tags were withdrawn and only this release remains.
 
 ## [2.9.3] - 2026-11-11
 
