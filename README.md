@@ -158,7 +158,9 @@ MIT — see [LICENSE](LICENSE).
 ---
 
 <p align="center">
-  Built by <a href="https://conexocasa.org">Conexo Casa</a> — accessible technology for everyone<br>
-  <a href="https://github.com/Conexo-Casa/solar-of-things-ha/issues">Report a Bug</a> ·
-  <a href="https://github.com/Conexo-Casa/solar-of-things-ha/issues">Request a Feature</a>
+  A fork of <a href="https://github.com/Conexo-Casa/solar-of-things-ha">Solar of Things</a> by
+  <a href="https://conexocasa.org">Conexo Casa</a> · maintained by
+  <a href="https://github.com/augustynski-lukasz">@augustynski-lukasz</a><br>
+  <a href="https://github.com/augustynski-lukasz/solar-of-things-ha/issues">Report a Bug</a> ·
+  <a href="https://github.com/augustynski-lukasz/solar-of-things-ha/issues">Request a Feature</a>
 </p>
