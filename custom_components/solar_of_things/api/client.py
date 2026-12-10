@@ -98,11 +98,7 @@ from .const import (
     API_SETTINGS_GET,
     API_SETTINGS_SET,
     API_ENERGY_FLOW,
-    ENERGY_FLOW_RULES,
-    DERIVED_READINGS,
     SETTING_KEY_ALIASES,
-    IOT_APP_ID,
-    IOT_APP_SECRET_ENC,
     TOKEN_REFRESH_LEAD_SECONDS,
 )
 
@@ -110,11 +106,7 @@ _LOGGER = logging.getLogger(__name__)
 
 _DEFAULT_TZ = "Asia/Manila"
 
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Custom exceptions
-# ──────────────────────────────────────────────────────────────────────────────
-
+#: Statuses worth a second attempt.  429 carries its own delay.
 _RETRYABLE_STATUSES = frozenset({429, 502, 503, 504})
 _MAX_RETRIES = 2
 _RETRY_BACKOFF = 0.5
@@ -138,46 +130,10 @@ def _retry_after(response: requests.Response) -> float | None:
         return None
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-# Signing helpers  (reverse-engineered from portal umi.js)
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-
-
-
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Helper: parse Siseli ISO expiry strings safely
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Energy-flow fallback mapping
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-
-
-
 # Station-summary property keys holding monthly load consumption.  Listed in
 # the owner's station summary (kWh); published only when the portal flags the
 # month as a real value, so stations that don't record it read unknown.
 MONTHLY_CONSUMPTION_KEYS: tuple[str, ...] = ("consumeElectricityQuantity",)
-
-
-
-
-
-
-
-
-
-
 
 
 def resolve_setting_key(settings: Any, canonical: str) -> str | None:
@@ -201,10 +157,6 @@ def resolve_setting_key(settings: Any, canonical: str) -> str | None:
         if candidate in settings:
             return candidate
     return None
-
-
-
-
 
 
 # ──────────────────────────────────────────────────────────────────────────────

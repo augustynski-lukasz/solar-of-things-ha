@@ -209,7 +209,6 @@ class SolarOfThingsDeviceSensor(CoordinatorEntity, SensorEntity):
             return str(val)
 
 
-
 class SolarOfThingsStationSensor(CoordinatorEntity, SensorEntity):
     """Station-level summary (daily, monthly, yearly, lifetime)."""
 

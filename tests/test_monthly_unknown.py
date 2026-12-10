@@ -47,9 +47,7 @@ SUMRY_2026_10 = {
 class _Resp:
     def __init__(self, body):
         self._body = body
-
-    def raise_for_status(self):
-        return None
+        self.url = "https://solar.siseli.com/apis/test"
 
     def json(self):
         return self._body
@@ -59,7 +57,7 @@ def _api(body):
     api = SolarOfThingsAPI(iot_token="t")
     api._ensure_token_valid = lambda: None
     api._now = lambda: datetime(2026, 10, 15, tzinfo=timezone.utc)
-    api.session.post = lambda *a, **k: _Resp(body)
+    api._request = lambda *a, **k: _Resp(body)
     return api
 
 

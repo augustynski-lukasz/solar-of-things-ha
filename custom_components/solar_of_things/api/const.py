@@ -198,10 +198,10 @@ ENERGY_FLOW_RULES: dict[str, list[tuple[str, tuple[str, ...], float | None]]] = 
     ],
 }
 
-# Fields observed in issue #7 payloads that are still deliberately NOT mapped.
-# Publishing a wrong value is worse than leaving a sensor "unknown": a 1000x
-# scaling error feeds the HA Energy dashboard and long-term statistics, and
-# statistics cannot be un-poisoned by a later fix.
+# Fields observed in real payloads that are deliberately NOT mapped.  Publishing
+# a wrong value is worse than leaving a sensor "unknown": a 1000x scaling error
+# feeds the HA Energy dashboard and long-term statistics, and statistics cannot
+# be un-poisoned by a later fix.
 ENERGY_FLOW_UNVERIFIED: tuple[str, ...] = (
     "negativeTerminalBatteryCurrent",  # stayed 0 in every capture on this
                            # device/firmware; positiveTerminalBatteryCurrent's
@@ -371,9 +371,7 @@ CATALOGUE_BATTERY_VOLTAGE_LIMITS_24V: dict[str, tuple[float, float, float]] = {
 }
 
 
-#: Bits of the catalogue's ``renderIn`` mask.  An attribute without the
-#: relevant bit is not shown in that part of the app, and the integration
-#: follows the app: readings need DETAILS, settings need SETTINGS.  Attributes
-#: with renderIn 0 are shown nowhere and are skipped entirely.
-CATALOGUE_RENDER_DETAILS = 1
+#: The ``renderIn`` bit for Device Settings.  A setting without it is not shown
+#: in the app's settings screen, so the integration does not offer it either;
+#: ``renderIn`` 0 means "shown nowhere" and is skipped entirely.
 CATALOGUE_RENDER_SETTINGS = 65536

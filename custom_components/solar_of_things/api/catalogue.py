@@ -30,12 +30,11 @@ Design rules (see the project README):
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Iterable
+from dataclasses import dataclass
+from typing import Any
 
 from .const import (
     CATALOGUE_BATTERY_VOLTAGE_LIMITS_24V,
-    CATALOGUE_RENDER_DETAILS,
     CATALOGUE_RENDER_SETTINGS,
     CATALOGUE_DISABLED_MATCHERS,
     CATALOGUE_LIMITS,

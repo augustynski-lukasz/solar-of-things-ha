@@ -16,26 +16,6 @@ from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
-# Real API key: outputSourcePrioritySetting  (integer value)
-# 0 = USO  Utility first
-# 1 = SUB  Solar first (grid supplement)
-# 2 = SBU  Solar + Battery first (grid only last resort)
-OUTPUT_MODE_BY_VALUE: dict[int, str] = {
-    0: "Utility First (USO)",
-    1: "Solar First (SUB)",
-    2: "Solar+Battery First (SBU)",
-}
-
-# Real API key: chargerSourcePrioritySetting  (integer value)
-# 0 = CSO  Solar + Utility charging (utility has priority)
-# 1 = SNU  Solar First for charging, utility as fallback
-# 2 = OSO  Solar Only charging
-CHARGER_PRIORITY_BY_VALUE: dict[int, str] = {
-    0: "Solar + Utility (CSO)",
-    1: "Solar First (SNU)",
-    2: "Solar Only (OSO)",
-}
-
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     data = hass.data[DOMAIN][entry.entry_id]

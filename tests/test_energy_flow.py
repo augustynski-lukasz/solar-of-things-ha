@@ -22,7 +22,7 @@ from custom_components.solar_of_things.api import (
     has_realtime_values,
     map_energy_flow_fields,
 )
-from custom_components.solar_of_things.const import ENERGY_FLOW_UNVERIFIED
+from custom_components.solar_of_things.api.const import ENERGY_FLOW_UNVERIFIED
 
 # Exactly the fields reported in issue #7 (UWB1 inverter, night-time reading).
 ISSUE_7_NIGHT_PAYLOAD = {
