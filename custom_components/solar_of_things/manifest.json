@@ -1,6 +1,9 @@
 {
   "domain": "solar_of_things",
   "name": "Solar of Things",
+  "categories": [
+    "energy"
+  ],
   "codeowners": [
     "@Conexo-Casa",
     "@augustynski-lukasz"
@@ -13,5 +16,5 @@
   "requirements": [
     "pycryptodome>=3.9.0"
   ],
-  "version": "2.10.0"
+  "version": "2.10.1"
 }

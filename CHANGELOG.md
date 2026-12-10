@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.10.1] - 2026-12-10
+
+### Changed
+- `manifest.json` declares `categories: ["energy"]`, which hassfest 2026.12 asks
+  for and the Marketplace uses to file the integration under Energy → Solar,
+  batteries and meters. No code change.
+
 ## [2.10.0] - 2026-12-10
 
 First release of the [augustynski-lukasz](https://github.com/augustynski-lukasz) fork.
