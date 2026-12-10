@@ -12,7 +12,7 @@
 ## Marketplace (HA 2026.11+)
 
 1. **Settings → Marketplace**.
-2. **Add from link** → `Conexo-Casa/solar-of-things-ha`.
+2. **Add from link** → `augustynski-lukasz/solar-of-things-ha`.
    HA asks you to connect GitHub once; that is a read-only sign-in.
 3. Open **Solar of Things** → **Install**. The setup screen opens straight away;
    a first install needs no restart.
@@ -22,7 +22,7 @@ Updates appear under **Settings → Updates**; after one, HA offers a restart.
 ## HACS (HA 2026.10 and older)
 
 1. HACS → **Integrations** → **⋮** → **Custom repositories**.
-2. Add `https://github.com/Conexo-Casa/solar-of-things-ha`, category
+2. Add `https://github.com/augustynski-lukasz/solar-of-things-ha`, category
    **Integration**.
 3. Download **Solar of Things**, restart Home Assistant.
 

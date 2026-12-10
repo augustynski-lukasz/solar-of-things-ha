@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.10.0] - 2026-12-10
+
+First release of the [augustynski-lukasz](https://github.com/augustynski-lukasz) fork.
+Upstream is [Conexo-Casa/solar-of-things-ha](https://github.com/Conexo-Casa/solar-of-things-ha);
+everything here is on top of 2.9.3 and verified on an **EASUN SMT-4KW-24V-WIFI**
+(RWB1 logger, gather protocol 36) with a 250 Ah LiFePO4 bank.
+
+### Added
+- **Entities from the device's own attribute catalogue.** All 269 attributes are read
+  through `renderIn`: readings need the Details bit, settings need the Settings bit, and
+  `renderIn 0` is skipped entirely. Unit-less readings (Mode, Battery Status, Device Type,
+  Grid Connection Sign, Software Version, MPPT temperature mode) are now sensors instead of
+  being dropped, and enum settings carry the portal's own labels.
+- **Device identity from `/apis/device/details`** — serial number, manufacturer, rated
+  power and protocol, instead of `"Siseli"` and a serial derived from the dongle id.
+- **A transport policy**: retries for connection errors, timeouts, 429 (honouring
+  `Retry-After`) and 502–504; one forced token refresh and a single replay on 401/403;
+  `ConfigEntryAuthFailed` for rejected credentials so Home Assistant raises its own reauth
+  prompt; `ApiError` / `NetworkError` / `RateLimitError` / `InvalidResponseError` instead of
+  raw `HTTPError` and `JSONDecodeError`.
+- **`api/` package** — `client`, `signing`, `parsing`, `catalogue`, `const`, `errors` — with
+  no Home Assistant imports outside the integration layer, plus **200+ offline tests**
+  (mocked transport, captured payloads) that need no hardware and no network.
+
+### Changed
+- Time-series requests ask from the last sample they saw instead of re-reading an hour on
+  every poll; a missing key is filled from the live snapshot before the entity goes
+  `unknown`.
+- The energy-flow endpoint is no longer fetched on every poll for every device — only when a
+  poll actually needs it.
+- Monthly/yearly/lifetime summary sensors ignore points the portal flags `isRealValue:false`,
+  so months a station never recorded read `unknown` instead of 0 kWh.
+- The fallback probe asks only about keys the device reports; keys we derive ourselves
+  (`loadPower`, `gridPower`, `batteryPower`) no longer count as "the device has data".
+
+### Fixed
+- Enum settings the portal does not display no longer appear as entities.
+- `AC input voltage` is no longer renamed to `Grid Voltage` by the translation table.
+- Writes to settings accept 0 A charging current, which the inverter supports and which the
+  bypass logic needs.
+
 ## [2.9.3] - 2026-11-11
 
 ### Fixed

@@ -21,12 +21,16 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: "3.13"
 
       - name: Install dependencies
         run: |
           pip install --quiet --upgrade pip
-          pip install --quiet voluptuous requests pycryptodome
+          pip install --quiet voluptuous requests pycryptodome pytest
+          # The tests import the integration package, which imports Home
+          # Assistant itself.  The HA test harness is optional: modules that
+          # need a real `hass` skip themselves.
+          pip install --quiet homeassistant
 
       - name: Validate manifest.json
         run: |
@@ -74,17 +78,12 @@ jobs:
       - name: Check Python syntax
         run: |
           cd custom_components/solar_of_things
-          # Glob rather than a hardcoded list: the explicit list silently went
-          # stale once already and skipped files that no longer existed.
-          python3 -m py_compile *.py
+          # Globs rather than a hardcoded list: an explicit list went stale once
+          # and skipped files that no longer existed.
+          python3 -m py_compile *.py api/*.py
           echo "Python syntax OK"
 
-      - name: Run unit tests (if present)
+      - name: Run tests
         run: |
-          pip install --quiet pytest pytest-asyncio || true
-          if [ -d tests ]; then
-            python3 -m pytest tests/ -v --tb=short \
-              || echo "Tests completed (failures tolerated without full HA fixtures)"
-          else
-            echo "No tests directory — skipping"
-          fi
+          # Blocking on purpose: a tolerated failure is a test nobody reads.
+          python3 -m pytest tests/ -q --tb=short

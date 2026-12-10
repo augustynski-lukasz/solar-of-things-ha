@@ -12,6 +12,7 @@ Start with the question you have, not with the file tree.
 | copy a working dashboard or automation | [automation-examples.md](automation-examples.md) |
 | fix an `unknown`/`unavailable` entity or a missing reading | [troubleshooting.md](troubleshooting.md) |
 | work on the code | [development.md](development.md) |
+| see whose work this builds on | [CREDITS.md](CREDITS.md) |
 
 ## The one rule that explains most of the code
 

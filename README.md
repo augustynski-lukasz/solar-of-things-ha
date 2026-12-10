@@ -1,17 +1,17 @@
 # ☀️ Solar of Things — Home Assistant Integration
 
 <p align="center">
-  <a href="https://github.com/Conexo-Casa/solar-of-things-ha/releases/latest">
-    <img src="https://img.shields.io/github/v/release/Conexo-Casa/solar-of-things-ha?style=for-the-badge&label=Latest%20Release&color=orange" alt="Latest Release">
+  <a href="https://github.com/augustynski-lukasz/solar-of-things-ha/releases/latest">
+    <img src="https://img.shields.io/github/v/release/augustynski-lukasz/solar-of-things-ha?style=for-the-badge&label=Latest%20Release&color=orange" alt="Latest Release">
   </a>
-  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=Conexo-Casa&repository=solar-of-things-ha&category=integration">
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=augustynski-lukasz&repository=solar-of-things-ha&category=integration">
     <img src="https://img.shields.io/badge/HA%20Marketplace-custom%20repository-41BDF5.svg?style=for-the-badge" alt="Home Assistant Marketplace">
   </a>
   <a href="https://www.home-assistant.io/">
-    <img src="https://img.shields.io/badge/Home%20Assistant-2023.6%2B-41BDF5?style=for-the-badge&logo=home-assistant" alt="Home Assistant">
+    <img src="https://img.shields.io/badge/Home%20Assistant-2026.6%2B-41BDF5?style=for-the-badge&logo=home-assistant" alt="Home Assistant">
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/github/license/Conexo-Casa/solar-of-things-ha?style=for-the-badge" alt="MIT License">
+    <img src="https://img.shields.io/github/license/augustynski-lukasz/solar-of-things-ha?style=for-the-badge" alt="MIT License">
   </a>
 </p>
 
@@ -21,6 +21,44 @@
 </p>
 
 ---
+
+> ## This is a fork
+>
+> This repository is a fork of
+> **[Conexo-Casa/solar-of-things-ha](https://github.com/Conexo-Casa/solar-of-things-ha)**,
+> maintained by [@augustynski-lukasz](https://github.com/augustynski-lukasz). Upstream wrote
+> the integration and does the hard part — it speaks the Siseli cloud API. Everything below
+> is what running it on real hardware for a winter taught us, and the fixes are offered back
+> upstream as pull requests.
+>
+> **Why the fork exists.** The machine here is an **EASUN SMT-4KW-24V-WIFI** (RWB1 logger,
+> gather protocol 36) with a **250 Ah LiFePO4** bank, managed around a Polish G13
+> time-of-use tariff — charge from the grid only in the cheap window, discharge in both
+> peaks, never let the BMS cut off first. That is a harder job than "show me the readings",
+> and it exposed things upstream does not do:
+>
+> - **Entities come from the device's own catalogue** — 269 attributes, filtered by what the
+>   portal actually displays (`renderIn`), labelled with the vendor's names. Unit-less
+>   readings (Mode, Battery Status, Device Type, Grid Connection Sign) used to be dropped
+>   entirely; here they are sensors. Settings the app hides never become controls.
+> - **The device card tells the truth** — manufacturer, serial number and rated power come
+>   from the portal's own device card instead of "Siseli" and a serial glued together from
+>   the dongle id.
+> - **A transport with a policy** — 429 honours `Retry-After`, 502–504 are retried,
+>   connection errors do not end a poll, an expired token raises `ConfigEntryAuthFailed`
+>   (Home Assistant starts its own reauth prompt), and a settings write is **never**
+>   retried, because the endpoint has no idempotency key.
+> - **The time-series window starts at the last sample** instead of re-reading an hour every
+>   poll, and a key the device writes only on change (`pvPower`, `batteryCapacity`) is
+>   filled from the live snapshot instead of going `unknown`.
+> - **Summary sensors skip the portal's padded months**, which used to read 0 kWh for months
+>   the station never recorded.
+> - **A tested API layer** — `api/` is free of Home Assistant imports, and 200+ offline
+>   tests run without hardware, network or a running instance.
+>
+> Install it exactly as you would upstream, just with this repository's path (below). If you
+> want the original, unmodified integration, use upstream — both work against the same
+> portal.
 
 ## What this is
 
@@ -53,7 +91,7 @@ That design decision has consequences worth knowing before you install:
 
 ## Installation
 
-**Settings → Marketplace → Add from link → `Conexo-Casa/solar-of-things-ha` →
+**Settings → Marketplace → Add from link → `augustynski-lukasz/solar-of-things-ha` →
 Install.** HACS and manual installation are equally supported.
 
 Full steps, requirements and the upgrade/uninstall paths:
@@ -77,6 +115,7 @@ Time zone defaults to `Asia/Manila`; set it to yours.
 | [docs/automation-examples.md](docs/automation-examples.md) | dashboards, automations, EEPROM-friendly write patterns |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | `unknown`, `unavailable`, missing entities, orphan rows |
 | [docs/development.md](docs/development.md) | layout, tests, deploying into HAOS, upstream policy |
+| [docs/CREDITS.md](docs/CREDITS.md) | whose work this builds on |
 
 ## Support & scope
 
@@ -88,6 +127,14 @@ confirmed observation. There is no SLA and no roadmap commitment.
 
 **Forking is a first-class option** — the licence is MIT precisely so a model
 nobody here owns can be supported without waiting for anyone.
+
+## Support my work
+
+If this fork saved you an evening of reverse engineering, you can buy me a coffee:
+
+<a href="https://buymeacoffee.com/augustynskh"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="41" width="174"></a>
+
+<https://buymeacoffee.com/augustynskh>
 
 ## Contributing
 
