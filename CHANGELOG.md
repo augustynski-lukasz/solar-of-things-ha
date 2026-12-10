@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.10.2] - 2026-12-10
+
+### Fixed
+- **Brand icon resolution.** `brand/icon.png` was 192×192; hassfest requires
+  256×256 and annotated every run with `BRAND_IMAGES`. The icon shipped in the
+  2.10.0/2.10.1 ZIPs was the wrong size, so this release exists only to correct
+  it — no code change.
+
 ## [2.10.1] - 2026-12-10
 
 ### Changed
