@@ -249,9 +249,9 @@ class SolarOfThingsAPI:
                 "IOT-Time-Zone": self._time_zone,
                 "Origin": "https://solar.siseli.com",
                 "Referer": "https://solar.siseli.com/",
-                # Keep this version in sync with manifest.json on each release.
+                # Bumped with manifest.json on every release.
                 "User-Agent": (
-                    "HomeAssistant-SolarOfThings/2.5.0 "
+                    "HomeAssistant-SolarOfThings/2.9.3 "
                     "(+https://github.com/Conexo-Casa/solar-of-things-ha)"
                 ),
             }
@@ -832,15 +832,12 @@ class SolarOfThingsAPI:
                         sorted(fields),
                     )
 
-        # The per-string split below reads the energy-flow payload; fetch it
-        # only when the fallback did not already.
-        flow_fields = self._ensure_energy_flow(device_id, flow_fields)
-
-        # Dual-MPPT strings named pv*/pv2* (HPVINV04, #51).  Uses this poll's
-        # energy-flow payload (fallback above, AC-output unit lookup or the
-        # fetch above); costs no extra call.  Voltages only fill
-        # gaps.  Powers replace the time-series values because the device's
-        # own generationPower has confirmed pvPower is MPPT1, not the total.
+        # Dual-MPPT strings named pv*/pv2* (HPVINV04, #51).  Reads only the
+        # energy-flow payload this poll already has (the fallback above, or the
+        # AC-output unit lookup); a healthy single-string device must not pay an
+        # extra request per poll for a split it cannot use.  Voltages only fill
+        # gaps.  Powers replace the time-series values because the device's own
+        # generationPower has confirmed pvPower is MPPT1, not the total.
         strings = split_pv_strings(
             flow_fields if flow_fields is not None else self._flow_cache.get(device_id)
         )
@@ -874,34 +871,6 @@ class SolarOfThingsAPI:
                         latest_values[key] = field["value"]
 
         return latest_values
-
-    def _ensure_energy_flow(
-        self, device_id: str, fields: dict[str, Any] | None
-    ) -> dict[str, Any]:
-        """Make sure this poll has the energy-flow payload.
-
-        The per-string split (``split_pv_strings``) reads it directly; when the
-        time-series fallback already fetched it, this costs nothing.
-        """
-        if fields is not None:
-            return fields
-        cached = self._flow_cache.get(device_id)
-        if cached is not None:
-            return cached
-        if device_id in self._no_energy_flow:
-            return {}
-        try:
-            return self.fetch_energy_flow(device_id)
-        except TokenExpiredError:
-            raise
-        except EnergyFlowRuleNotConfiguredError:
-            self._no_energy_flow.add(device_id)
-            return {}
-        except Exception as err:  # noqa: BLE001 - the split is optional
-            _LOGGER.debug(
-                "SolarOfThings device %s: energy-flow unavailable: %s", device_id, err
-            )
-            return {}
 
     def _fetch_time_series_values(
         self,

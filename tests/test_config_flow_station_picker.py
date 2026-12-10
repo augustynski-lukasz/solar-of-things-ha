@@ -10,6 +10,8 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.solar_of_things.const import DOMAIN
 
+pytest.importorskip("pytest_homeassistant_custom_component")
+
 API = "custom_components.solar_of_things.api.SolarOfThingsAPI"
 LOGIN = {"user_id": "bob", "password": "pw", "time_zone": "Europe/Budapest"}
 TWO = [{"id": "111", "name": "House"}, {"id": "222", "name": "Barn"}]

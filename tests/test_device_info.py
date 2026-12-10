@@ -14,7 +14,8 @@ import pytest
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity_platform import EntityPlatform
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+_ha_test = pytest.importorskip("pytest_homeassistant_custom_component.common")
+MockConfigEntry = _ha_test.MockConfigEntry
 
 from custom_components.solar_of_things import device as device_helpers
 from custom_components.solar_of_things.api.catalogue import derived_specs

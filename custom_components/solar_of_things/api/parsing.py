@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from .const import DERIVED_READINGS, ENERGY_FLOW_RULES
+from .const import ENERGY_FLOW_RULES
 
 _POWER_UNIT_SCALE: dict[str, float] = {"w": 1.0, "kw": 1000.0}
 
@@ -293,19 +293,30 @@ def sum_real_points(data: Any, prop_key: str) -> float | None:
     return None
 
 
+#: Readings the device itself reports, as opposed to the ones derived from
+#: them (batteryPower, gridPower, loadPower).  The fallback probe asks "did the
+#: time series carry any real measurement?", so a computed key must never
+#: answer yes — loadPower in particular only exists after we have computed it.
+REPORTED_READING_KEYS: tuple[str, ...] = (
+    "pvInputPower",
+    "acOutputActivePower",
+    "batterySOC",
+)
+
+
 def has_realtime_values(values: Any) -> bool:
-    """Return True if any canonical realtime key carries a usable number."""
+    """Return True if any device-reported realtime key carries a number."""
     if not isinstance(values, dict):
         return False
     return any(
-        _coerce_number(values.get(key)) is not None for key in DERIVED_READINGS
+        _coerce_number(values.get(key)) is not None for key in REPORTED_READING_KEYS
     )
 
 
 def missing_realtime_keys(values: Any) -> list[str]:
-    """Return the canonical realtime keys that carry no usable number."""
+    """Return the device-reported realtime keys that carry no usable number."""
     if not isinstance(values, dict):
-        return list(DERIVED_READINGS)
+        return list(REPORTED_READING_KEYS)
     return [
-        key for key in DERIVED_READINGS if _coerce_number(values.get(key)) is None
+        key for key in REPORTED_READING_KEYS if _coerce_number(values.get(key)) is None
     ]

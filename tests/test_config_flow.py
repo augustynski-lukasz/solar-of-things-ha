@@ -7,6 +7,10 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.solar_of_things.const import DOMAIN
 
+# These exercise the real config-flow machinery, so they need HA's test
+# harness.  Without it they skip rather than fail the offline runner.
+pytest.importorskip("pytest_homeassistant_custom_component")
+
 
 async def test_form(hass: HomeAssistant) -> None:
     """Test we get the form."""

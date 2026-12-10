@@ -42,9 +42,14 @@ platform turns it into an entity.
 
 ```bash
 python3 -m py_compile custom_components/solar_of_things/*.py
-python3 tests/run_tests.py tests/test_attributes.py tests/test_time_series_window.py \
-    tests/test_transport.py
+python3 tests/run_tests.py tests/test_*.py
 ```
+
+`tests/run_tests.py` is a small pytest stand-in (parametrize, fixtures,
+`approx`, `raises`, `caplog`) so the pure-logic tests run on a host without
+pytest.  Tests that need Home Assistant's own harness — the config flow and
+the device registry — skip themselves through `pytest.importorskip` and only
+run in CI.
 
 35 tests cover: catalogue parsing, the classification matrix (readings, enum
 labels, unit-less values, controls, forbidden settings, disabled groups),
